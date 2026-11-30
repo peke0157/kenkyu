@@ -63,7 +63,8 @@ kenkyu/
 │   ├── json_add.py
 │   ├── json_csv.py
 │   ├── label.py
-│   └── label101-200.py
+│   ├── label101-200.py
+│   └── swallow_label.py
 ├── practice/
 │   ├── ch07/
 │   │   ├── ex71.py
@@ -130,7 +131,7 @@ python label/elyza_label.py                       # 既定のコーパスを使�
 python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 ```
 
-現在は動作確認のため、先頭の4対話（`data[:4]`）だけを処理します。結果は `outputs/elyza_label_output_test.json` に次の形式で保存されます。
+現在は動作確認のため、先頭の1対話（`data[:1]`）だけを処理します。結果は `outputs/elyza_label_output_test.json` に次の形式で保存されます。
 
 ```json
 [
@@ -185,9 +186,49 @@ python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 
 `label/Llama_label_tf.py` は以前のスクリプトで、`depth` を含む属性をコード内に直接書いているため、この変更には対応していません。
 
+## 自己開示ラベル付け（`swallow_label.py`）
+
+[`label/swallow_label.py`](label/swallow_label.py) は、`elyza_label.py` と同じラベル付けを [Llama 3.1 Swallow 8B Instruct v0.5](https://huggingface.co/tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5) で行うスクリプトです。プロンプト（`prompts/self-disclosure.md`）、`definitions.yaml`、判定する項目、出力のJSON Schema、チャンク分割、保存形式は `elyza_label.py` と同じです。
+
+`elyza_label.py` との違いは次のとおりです。
+
+| 項目 | `elyza_label.py` | `swallow_label.py` |
+| --- | --- | --- |
+| モデル | `elyza/Llama-3-ELYZA-JP-8B-GGUF`（Q4_K_M） | 公式の重み `tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5` |
+| 読み込み | `llama-cpp-python` | `transformers` ＋ `bitsandbytes` で4bit（NF4）量子化 |
+| 出力の制約 | `llama-cpp` の `response_format` | `xgrammar`（スキーマは同じ。件数を固定するため `minItems` と `items: false` を追加） |
+| 実行環境 | CPUでも可 | NVIDIA GPU が必要（GPUサーバー silver の RTX 2080 Ti, 11GB を想定） |
+| 出力先 | `outputs/elyza_label_output_test.json` | `outputs/swallow_label_output_test.json` |
+
+量子化なし（fp16）では約16GBになり 2080 Ti に載らないため、4bit（VRAM 約6GB）で読み込みます。2080 Ti（Turing世代）は bfloat16 が遅いため、計算は float16 で行います。生成は貪欲法（`temperature=0` と同じ）で、毎回同じ結果になります。
+
+### 実行方法
+
+```bash
+python label/swallow_label.py                       # 既定のコーパスを使う
+python label/swallow_label.py --corpus path/to.json # コーパスを指定する
+CUDA_VISIBLE_DEVICES=1 python label/swallow_label.py # 使うGPUを指定する（既定は0）
+```
+
+初回はモデル（約16GB）を Hugging Face からダウンロードします。現在は動作確認のため、先頭の1対話（`data[:1]`）だけを処理します。実行前に `python -c "import torch; print(torch.cuda.is_available())"` が `True` になることを確認してください。`False` の場合は、`nvidia-smi` に表示される CUDA Version が 12.6 以上か確認してください。
+
+### 環境変数
+
+| 変数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `SWALLOW_QUANT` | `4bit` | 量子化の方法。`4bit`（約6GB）か `8bit`（約9GB） |
+| `LLAMA_N_CTX` | `8192` | 入力と出力を合わせたトークン数の上限 |
+| `LLAMA_N_TOKENS` | `2048` | 1回の出力トークン数の上限 |
+| `LLAMA_CHUNK_SIZE` | `8` | 1回のモデル呼び出しで判定する発話数 |
+
+### 変更履歴
+
+- 2026-11-30
+  - `swallow_label.py` を追加しました。GPUのない環境で、Swallow のトークナイザーとランダム重みの小さなモデルを使って処理の流れだけを確認済みです。実際のモデルでの判定は未確認です。
+
 ## 傾聴チャットの起動
 
-リポジトリ直下で、使用する仮想環境を有効にしてから依存ライブラリをインストールします。`requirements.txt` には対話・ラベル付け・評価用の依存ライブラリをまとめており、PyTorchはCPU版を指定しています。
+リポジトリ直下で、使用する仮想環境を有効にしてから依存ライブラリをインストールします。`requirements.txt` には対話・ラベル付け・評価用の依存ライブラリをまとめています。PyTorchは、GPUサーバー silver で `swallow_label.py` を動かすためにCUDA 12.6版（`torch==2.8.0+cu126`）を指定しています。CUDA版はGPUのない環境でもCPUで動きます。
 
 ```bash
 python -m pip install -r requirements.txt
