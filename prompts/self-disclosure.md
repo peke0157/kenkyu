@@ -21,15 +21,29 @@
 ---
 
 【判定方法】
-- 
-- 各属性を判定する際は必ず理由も述べよ
+- 各発話では、まず sd_reasonで自己開示の有無の判定理由を1〜2文で簡潔に書き、その理由に沿って値を決める。
+    - 自己開示がありの場合は各属性（Disruption_life_reason , negative_aspects_reason, introspection_reason, psychological_resistance_reason）の判定理由を1～2文で簡潔に書き、その理由に沿って値を決める。
+
+【出力するキーの説明】
+- dialogue_id: 対話番号
+- labels: 判定結果のラベル
+- turn_num: 発話番号
+- sd_reason: 自己開示の有無の判定理由
+- self_disclosure: 自己開示の有無の判定結果
+- Disruption_life_reason: 生活への支障の判定理由
+- Disruption_life: 生活への支障の判定結果
+- negative_aspects_reason: 否定的側面の判定理由
+- negative_aspects: 否定的側面の判定結果
+- introspection_reason: 内面性の判定理由
+- introspection: 内面性の判定結果
+- psychological_resistance_reason: 開示への心理的抵抗の判定理由
+- psychological_resistance: 開示への心理的抵抗の判定結果
 
 【制約】
 重要：回答の先頭からJSON配列を出力しろ。
-- 各発話では、まず reason に判定理由を1〜2文で簡潔に書き、その理由に沿って各属性の値を決めよ。
-- 自己開示がある発話では「自己開示の定義に該当するため」といった理由にはするな
-    - 何で自己開示有りとしたのか？どのような発話があるから各属性を有りと判定したのかを理解できる具体性のある理由から判定しろ
-    （例：自己開示有りで内面性もあり。経済的に苦しい人達を大勢相手にしないといけなく、つらい気持ちになるといった自身の感情を述べているから。）
+- 理由には発話中の具体的な語句を引用し、最後に結論を述べること。
+    - 例：「『とても不安を感じています。』と自分の感情を述べているため、自己開示有り」
+    - 例：「相手への質問のみで、自分に関する情報を含まないため、自己開示無し」
 - 説明文はつけず、有効なJSONだけを返せ。
 - JSONの前後に説明文、挨拶、注釈をつけるな。
 - Markdownのコードブロック（```json）をつけるな。

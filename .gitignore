@@ -36,6 +36,7 @@ outputs/
 my_custom_bert/
 runs/
 findata/
+tuning/
 *.pt
 *.bin
 *.npy

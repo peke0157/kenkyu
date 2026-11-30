@@ -93,7 +93,7 @@ def render_item(item):
     if examples:
         lines.append("例:")
         for ex in examples:
-            lines.append(f'- 発話: {ex["utterance"]} → "{ex["label"]}"')
+            lines.append(f'- 発話: {ex["utterance"]} 理由: {ex["reason"]} → "{ex["label"]}"')
     return "\n".join(lines)
 
 
