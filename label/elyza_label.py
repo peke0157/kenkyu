@@ -1,6 +1,9 @@
 # このプログラムはESconvのコーパスを量子化版のllama-3-elyzaでラベル付けするためのプログラム
 from llama_cpp import Llama
 import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+
 from pathlib import Path
 import json
 import time
@@ -164,6 +167,7 @@ def judge_self_disclosure(text):
         {"role": "system", "content": instructions},
         {"role": "user", "content": input_json},
     ]
+    print(messages)
 
     # 入力のトークン数を数え、コンテキストに収まる範囲で出力上限を決める
     # （64 はチャットテンプレートの特殊トークン分の余裕）
@@ -230,12 +234,14 @@ def judge_self_disclosure(text):
         label = by_turn.get(src["turn_num"])
         if label is None:
             raise RuntimeError(f"turn_num {src['turn_num']} の判定結果がありません。")
-        merged.append({
-            "turn_num": src["turn_num"],
-            "speaker": src["speaker"],
-            "content": src["content"],
-            **{k: v for k, v in label.items() if k != "turn_num"},
-        })
+        merged.append(
+            {
+                "turn_num": src["turn_num"],
+                "speaker": src["speaker"],
+                "content": src["content"],
+                **{k: v for k, v in label.items() if k != "turn_num"},
+            }
+        )
     return merged
 
 
@@ -261,7 +267,7 @@ def save_list(chunk_list):
 def main():
     # 空のリストを用意
     all_labels = []
-    for dialogue in data[:4]:
+    for dialogue in data[:1]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
         label_list = label_dataset(dialogue["dialog"])
