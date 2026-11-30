@@ -7,10 +7,17 @@
 openai==2.37.0
 python-dotenv==1.2.2
 
-# BERT classification (preserve the current CPU-only PyTorch build)
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.8.0+cpu
+# PyTorch (CUDA 12.6 build for the GPU server silver / RTX 2080 Ti; also runs on CPU-only machines)
+# Used by BERT classification and label/swallow_label.py
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.8.0+cu126
 transformers==5.12.1
+
+# label/swallow_label.py: 4bit/8bit loading of tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5
+# on GPU, and JSON-schema constrained output (same role as llama-cpp's response_format)
+accelerate==1.16.0
+bitsandbytes==0.50.2
+xgrammar==0.2.9
 
 # Required by my_custom_bert/tokenizer_config.json (MeCab + unidic_lite)
 fugashi==1.5.2
