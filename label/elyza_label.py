@@ -54,6 +54,7 @@ llama_options = {
     "n_ctx": N_CTX,
     "n_batch": N_BATCH,
     "use_mmap": True,
+    "n_gpu_layers": -1,  # 全層をGPUにオフロード（CUDA対応ビルドが必要）
     "verbose": False,
 }
 
