@@ -145,19 +145,22 @@ def make_response_schema(turn_nums, defs):
             "additionalProperties": False,
         }
 
+    # 理由は空文字（""）を許さず、必ず1文字以上書かせる
+    reason_schema = {"type": "string", "minLength": 1}
+
     def item_schema(turn_num):
         # 理由を各ラベルより先に置き、理由を考えてからラベルを決めさせる
         # （xgrammar はこの順番どおりにキーを出力させる）
         head = {
             "turn_num": {"const": turn_num},  # この位置の turn_num を固定
-            "sd_reason": {"type": "string"},
+            "sd_reason": reason_schema,
         }
         no_disclosure = obj({**head, "self_disclosure": {"const": "0"}})
 
         with_attrs = {**head, "self_disclosure": {"const": "1"}}
         for item in defs["attributes"]:
             # 各属性も「理由 → 値」の順で出力させる
-            with_attrs[f"{item['key']}_reason"] = {"type": "string"}
+            with_attrs[f"{item['key']}_reason"] = reason_schema
             with_attrs[item["key"]] = enum_of(item)
 
         return {"anyOf": [no_disclosure, obj(with_attrs)]}
