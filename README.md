@@ -270,7 +270,9 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 元の開発環境は Python 3.13.5、NumPy 2.4.6、Ubuntu 24.04.1 LTS です。
 
-モデルの学習と評価には、[日本語日常対話コーパス（Japanese-Daily-Dialogue）](https://github.com/jqk09a/japanese-daily-dialogue) を利用しています。データセットはライセンスの都合でこのリポジトリには含めていません。必要な場合は公式リポジトリを参照してください。
+現在のラベル付け（`elyza_label.py`・`swallow_label.py`）には、[ESConv（Emotional Support Conversation）](https://github.com/thu-coai/Emotional-Support-Conversation)（Liu et al., 2021）の発話を日本語に翻訳したコーパス（全1,300対話を翻訳）を使っています。ESConv のライセンスは [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) で、学術研究目的に限って利用できます。コーパスはこのリポジトリには含めていません。
+
+以前は[日本語日常対話コーパス（Japanese-Daily-Dialogue）](https://github.com/jqk09a/japanese-daily-dialogue)を使っていました。`label/label.py`・`label/label101-200.py`・`label/Llama_label.py`・`label/json_csv.py`・`test/` などの古いスクリプトは、まだこのコーパス（`japanese-daily-dialogue/data/topic1.json`）を読み込みます。
 
 ## 変更履歴
 
@@ -282,6 +284,7 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
   - 実行中の表示を、メッセージ全体から入力（user）だけに変更しました。
   - `swallow_label.py`：VRAM不足の対策として、`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` の設定と、GQA 用の `enable_gqa=True` を使わせない上書きを追加しました。`LLAMA_CHUNK_SIZE` の既定値を8から6に変更しました。
   - `elyza_label.py`：`LLAMA_N_CTX` の既定値を4096から8192に変更しました。
+  - 「開発環境とデータセット」を、使用コーパスを日本語日常対話コーパスから日本語訳ESConvに変更したことに合わせて更新しました。
 - 2026-11-30（`swallow_label.py`）
   - `swallow_label.py` を追加しました。GPUのない環境で、Swallow のトークナイザーとランダム重みの小さなモデルを使って処理の流れだけを確認済みです。実際のモデルでの判定は未確認です。
 - 2026-11-26（`elyza_label.py`）
