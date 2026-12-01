@@ -162,31 +162,12 @@ python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 | 変数 | 既定値 | 内容 |
 | --- | --- | --- |
 | `LLAMA_MODEL_PATH` | なし | GGUFモデルのパス。未指定ならHugging Faceのキャッシュを探し、無ければダウンロードします |
-| `LLAMA_N_CTX` | `4096` | コンテキスト長 |
+| `LLAMA_N_CTX` | `8192` | コンテキスト長 |
 | `LLAMA_N_BATCH` | `512` | バッチサイズ |
 | `LLAMA_N_TOKENS` | `2048` | 1回の出力トークン数の上限 |
 | `LLAMA_CHUNK_SIZE` | `8` | 1回のモデル呼び出しで判定する発話数 |
 
 対話は最長120発話あり、1回で渡すとコンテキスト長を超えるため、`LLAMA_CHUNK_SIZE` 発話ずつに分けて判定します。分けたまとまり同士の文脈はモデルに渡していません。「コンテキストが足りません」や「出力がトークン上限で途切れました」というエラーが出た場合は、`LLAMA_CHUNK_SIZE` を小さくするか `LLAMA_N_CTX` を大きくしてください。
-
-### 変更履歴
-
-- 2026-11-26
-  - 保存する判定結果に、入力の `speaker` と `content` を付け足すようにしました。
-  - モデルがチャンク内で発話の順番を入れ替えると、判定結果と発話がずれる不具合を修正しました（スキーマで `turn_num` の順番を固定し、`turn_num` で照合）。
-  - 判定理由を `reason` の1つから、`sd_reason` と属性ごとの `<キー>_reason` に分けました。自己開示無しの発話では属性を出力させません。
-  - コミット `58f00f2` の `zip`（位置どおりの組み合わせ）版で作った出力（2026-11-26 19:13 のものを含む）は、判定結果と発話がずれている可能性があるため、作り直してください。
-  - プロンプトに、具体的な判定理由を書かせる指示を追加しました。
-- 2026-11-23
-  - グループゼミでの議論を受け、属性「開示内容の深さ（`depth`）」を廃止しました。判定する属性は5つから4つになりました。
-  - `{{GATE}}` と `{{DEFINITIONS}}` に `definitions.yaml` の内容を埋め込む処理を実装しました。
-  - 出力のJSON Schemaを `definitions.yaml` から作るようにしました（`required` に誤って `"string"` と書かれていた不具合も解消）。
-  - 長い対話を `LLAMA_CHUNK_SIZE` 発話ずつに分けて判定し、出力トークンの上限を入力の長さから計算するようにしました。
-  - コーパスの参照先を `corpus/esconv-ja/ESconvja.json` に変更し、`dialog` と `dialogue_id` を読むよう修正しました。
-  - 保存形式を、対話ごとに `dialogue_id` と `labels` を持つ形に変更しました。
-  - プロンプト内の自己開示を5段階とする記述を削除し、属性の数を書かない表現に変更しました。
-
-`label/Llama_label_tf.py` は以前のスクリプトで、`depth` を含む属性をコード内に直接書いているため、この変更には対応していません。
 
 ## 自己開示ラベル付け（`swallow_label.py`）
 
@@ -203,6 +184,8 @@ python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 | 出力先 | `outputs/elyza_label_output_<番号>.json` | `outputs/swallow_label_output_<番号>.json` |
 
 量子化なし（fp16）では約16GBになり 2080 Ti に載らないため、4bit（VRAM 約6GB）で読み込みます。2080 Ti（Turing世代）は bfloat16 が遅いため、計算は float16 で行います。生成は貪欲法（`temperature=0` と同じ）で、毎回同じ結果になります。
+
+2080 Ti は Flash Attention に対応していないため、transformers が GQA（K,V ヘッドを複数の Q ヘッドで共有する仕組み）用に `enable_gqa=True` を指定すると、attention がメモリを大量に使う計算方法（math）になり、長いプロンプトで VRAM が足りなくなります。そのため `transformers.integrations.sdpa_attention.use_gqa_in_sdpa` を常に `False` を返すように上書きし、省メモリの計算方法（memory efficient）を使わせています（4093トークンの入力でピーク約6.3GiB）。計算結果は同じですが、transformers の内部関数を上書きしているため、transformers を更新したときは効いているか確認してください。
 
 ### 実行方法
 
@@ -221,12 +204,8 @@ CUDA_VISIBLE_DEVICES=1 python label/swallow_label.py # 使うGPUを指定する�
 | `SWALLOW_QUANT` | `4bit` | 量子化の方法。`4bit`（約6GB）か `8bit`（約9GB） |
 | `LLAMA_N_CTX` | `8192` | 入力と出力を合わせたトークン数の上限 |
 | `LLAMA_N_TOKENS` | `2048` | 1回の出力トークン数の上限 |
-| `LLAMA_CHUNK_SIZE` | `8` | 1回のモデル呼び出しで判定する発話数 |
-
-### 変更履歴
-
-- 2026-11-30
-  - `swallow_label.py` を追加しました。GPUのない環境で、Swallow のトークナイザーとランダム重みの小さなモデルを使って処理の流れだけを確認済みです。実際のモデルでの判定は未確認です。
+| `LLAMA_CHUNK_SIZE` | `6` | 1回のモデル呼び出しで判定する発話数 |
+| `PYTORCH_CUDA_ALLOC_CONF` | `expandable_segments:True` | VRAMの断片化を減らす設定。スクリプト内で既定値を設定します |
 
 ## 傾聴チャットの起動
 
@@ -292,3 +271,31 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 元の開発環境は Python 3.13.5、NumPy 2.4.6、Ubuntu 24.04.1 LTS です。
 
 モデルの学習と評価には、[日本語日常対話コーパス（Japanese-Daily-Dialogue）](https://github.com/jqk09a/japanese-daily-dialogue) を利用しています。データセットはライセンスの都合でこのリポジトリには含めていません。必要な場合は公式リポジトリを参照してください。
+
+## 変更履歴
+
+- 2026-12-01
+  - `definitions.yaml` の各項目に判定ルール `rules`（文字列のリスト）を書けるようにしました。プロンプトでは「値」の後に「判定ルール:」として入ります。定義文に混ざっていたルールを `rules` に移しました。
+  - `definitions.yaml` からプロンプトを作る処理を `label/prompt_builder.py` にまとめ、`elyza_label.py` と `swallow_label.py` の両方で使うようにしました。
+  - 生活への支障・否定的側面・内面性の判定ルールを追加・具体化し、プロンプトに「原因は発話内か直前の文脈のみで判定する」制約を追加しました。
+  - 判定結果を実行ごとに番号付きの新しいファイル（`outputs/<モデル>_label_output_<番号>.json`）に保存するようにしました（`label/output_path.py`）。以前の `*_output_test.json` は上書きされなくなりました。
+  - 実行中の表示を、メッセージ全体から入力（user）だけに変更しました。
+  - `swallow_label.py`：VRAM不足の対策として、`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` の設定と、GQA 用の `enable_gqa=True` を使わせない上書きを追加しました。`LLAMA_CHUNK_SIZE` の既定値を8から6に変更しました。
+  - `elyza_label.py`：`LLAMA_N_CTX` の既定値を4096から8192に変更しました。
+- 2026-11-30（`swallow_label.py`）
+  - `swallow_label.py` を追加しました。GPUのない環境で、Swallow のトークナイザーとランダム重みの小さなモデルを使って処理の流れだけを確認済みです。実際のモデルでの判定は未確認です。
+- 2026-11-26（`elyza_label.py`）
+  - 保存する判定結果に、入力の `speaker` と `content` を付け足すようにしました。
+  - モデルがチャンク内で発話の順番を入れ替えると、判定結果と発話がずれる不具合を修正しました（スキーマで `turn_num` の順番を固定し、`turn_num` で照合）。
+  - 判定理由を `reason` の1つから、`sd_reason` と属性ごとの `<キー>_reason` に分けました。自己開示無しの発話では属性を出力させません。
+  - コミット `58f00f2` の `zip`（位置どおりの組み合わせ）版で作った出力（2026-11-26 19:13 のものを含む）は、判定結果と発話がずれている可能性があるため、作り直してください。
+  - プロンプトに、具体的な判定理由を書かせる指示を追加しました。
+- 2026-11-23（`elyza_label.py`）
+  - グループゼミでの議論を受け、属性「開示内容の深さ（`depth`）」を廃止しました。判定する属性は5つから4つになりました。
+  - `{{GATE}}` と `{{DEFINITIONS}}` に `definitions.yaml` の内容を埋め込む処理を実装しました。
+  - 出力のJSON Schemaを `definitions.yaml` から作るようにしました（`required` に誤って `"string"` と書かれていた不具合も解消）。
+  - 長い対話を `LLAMA_CHUNK_SIZE` 発話ずつに分けて判定し、出力トークンの上限を入力の長さから計算するようにしました。
+  - コーパスの参照先を `corpus/esconv-ja/ESconvja.json` に変更し、`dialog` と `dialogue_id` を読むよう修正しました。
+  - 保存形式を、対話ごとに `dialogue_id` と `labels` を持つ形に変更しました。
+  - プロンプト内の自己開示を5段階とする記述を削除し、属性の数を書かない表現に変更しました。
+  - `label/Llama_label_tf.py` は以前のスクリプトで、`depth` を含む属性をコード内に直接書いているため、この変更には対応していません。

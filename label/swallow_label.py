@@ -20,6 +20,17 @@ from output_path import next_output_path
 import torch
 import xgrammar as xgr
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers.integrations import sdpa_attention
+
+# 2080 Ti（Turing, sm75）向けのメモリ対策:
+# transformers は GQA（K,V ヘッドを複数の Q ヘッドで共有する仕組み）のモデルで
+# SDPA に enable_gqa=True を渡すが、2080 Ti ではこの指定に対応する省メモリの計算方法がなく、
+# 「トークン数×トークン数」の表を丸ごと作る計算（math）になり、1回で約4GBを使う。
+# 常に False を返して K,V を先にコピーして広げさせ、省メモリの計算方法（memory efficient）を使わせる。
+# 計算結果は同じ。transformers の内部関数を上書きしているので、バージョンを上げたら効いているか確認すること。
+if not hasattr(sdpa_attention, "use_gqa_in_sdpa"):
+    raise RuntimeError("transformers の sdpa_attention.use_gqa_in_sdpa が見つかりません。メモリ対策を見直してください。")
+sdpa_attention.use_gqa_in_sdpa = lambda attention_mask, key: False
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
