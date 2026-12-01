@@ -5,6 +5,9 @@
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+# VRAMの断片化を減らす（空きはあるのに連続した領域が取れず、メモリ不足になるのを防ぐ）
+# torch を import する前に設定する必要がある
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from pathlib import Path
 import json
@@ -12,6 +15,7 @@ import time
 import argparse
 
 from prompt_builder import build_instructions, load_definition
+from output_path import next_output_path
 
 import torch
 import xgrammar as xgr
@@ -30,7 +34,8 @@ CORPUS_PATH = args.corpus.expanduser().resolve()
 
 DEF_PATH = PROJECT_ROOT / "definitions.yaml"
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
-SAVE_PATH = PROJECT_ROOT / "outputs/swallow_label_output_test.json"
+# 実行ごとに outputs/swallow_label_output_1.json, _2.json ... と新しいファイルに保存する
+SAVE_PATH = next_output_path(PROJECT_ROOT / "outputs", "swallow_label_output")
 
 
 MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
@@ -41,7 +46,7 @@ QUANT = os.getenv("SWALLOW_QUANT", "4bit")
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
 MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_N_TOKENS", "2048"))
 # 1回のモデル呼び出しで判定する発話数（長い対話はこの数ずつに分けて判定する）
-CHUNK_SIZE = int(os.getenv("LLAMA_CHUNK_SIZE", "8"))
+CHUNK_SIZE = int(os.getenv("LLAMA_CHUNK_SIZE", "6"))
 
 # 設定値の間違いを確認する
 if QUANT not in ("4bit", "8bit"):
@@ -277,7 +282,7 @@ def main():
         all_labels.append({"dialogue_id": dialogue_id, "labels": label_list})
 
         save_list(all_labels)
-    print("保存完了")
+    print(f"保存完了: {SAVE_PATH}")
 
 
 if __name__ == "__main__":

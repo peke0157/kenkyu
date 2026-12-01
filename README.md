@@ -64,6 +64,7 @@ kenkyu/
 │   ├── json_csv.py
 │   ├── label.py
 │   ├── label101-200.py
+│   ├── output_path.py
 │   ├── prompt_builder.py
 │   └── swallow_label.py
 ├── practice/
@@ -132,7 +133,7 @@ python label/elyza_label.py                       # 既定のコーパスを使�
 python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 ```
 
-現在は動作確認のため、先頭の1対話（`data[:1]`）だけを処理します。結果は `outputs/elyza_label_output_test.json` に次の形式で保存されます。
+現在は動作確認のため、先頭の1対話（`data[:1]`）だけを処理します。結果は実行ごとに新しいファイル（`outputs/elyza_label_output_1.json`, `_2.json` …、既存の最大の番号 + 1）に次の形式で保存されます。以前の結果は上書きされません。
 
 ```json
 [
@@ -199,7 +200,7 @@ python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 | 読み込み | `llama-cpp-python` | `transformers` ＋ `bitsandbytes` で4bit（NF4）量子化 |
 | 出力の制約 | `llama-cpp` の `response_format` | `xgrammar`（スキーマは同じ。件数を固定するため `minItems` と `items: false` を追加） |
 | 実行環境 | CPUでも可 | NVIDIA GPU が必要（GPUサーバー silver の RTX 2080 Ti, 11GB を想定） |
-| 出力先 | `outputs/elyza_label_output_test.json` | `outputs/swallow_label_output_test.json` |
+| 出力先 | `outputs/elyza_label_output_<番号>.json` | `outputs/swallow_label_output_<番号>.json` |
 
 量子化なし（fp16）では約16GBになり 2080 Ti に載らないため、4bit（VRAM 約6GB）で読み込みます。2080 Ti（Turing世代）は bfloat16 が遅いため、計算は float16 で行います。生成は貪欲法（`temperature=0` と同じ）で、毎回同じ結果になります。
 

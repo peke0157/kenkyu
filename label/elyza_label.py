@@ -11,6 +11,7 @@ from huggingface_hub import try_to_load_from_cache
 import argparse
 
 from prompt_builder import build_instructions, load_definition
+from output_path import next_output_path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -25,7 +26,8 @@ CORPUS_PATH = args.corpus.expanduser().resolve()
 
 DEF_PATH = PROJECT_ROOT / "definitions.yaml"
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
-SAVE_PATH = PROJECT_ROOT / "outputs/elyza_label_output_test.json"
+# 実行ごとに outputs/elyza_label_output_1.json, _2.json ... と新しいファイルに保存する
+SAVE_PATH = next_output_path(PROJECT_ROOT / "outputs", "elyza_label_output")
 
 
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
@@ -242,7 +244,7 @@ def main():
         all_labels.append({"dialogue_id": dialogue_id, "labels": label_list})
 
         save_list(all_labels)
-    print("保存完了")
+    print(f"保存完了: {SAVE_PATH}")
 
 
 if __name__ == "__main__":
