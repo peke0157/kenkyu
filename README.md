@@ -64,6 +64,7 @@ kenkyu/
 │   ├── json_csv.py
 │   ├── label.py
 │   ├── label101-200.py
+│   ├── prompt_builder.py
 │   └── swallow_label.py
 ├── practice/
 │   ├── ch07/
@@ -119,10 +120,10 @@ kenkyu/
 | パス | 内容 | Git管理 |
 | --- | --- | --- |
 | `prompts/self-disclosure.md` | 判定用プロンプト。`{{GATE}}` と `{{DEFINITIONS}}` に定義が埋め込まれます。 | 追跡対象 |
-| `definitions.yaml` | 自己開示（`gate`）と各属性（`attributes`）の定義・値・例文。 | `.gitignore` で除外。ローカルに配置してください |
+| `definitions.yaml` | 自己開示（`gate`）と各属性（`attributes`）の定義・値・判定ルール（`rules`、任意）・例文。 | `.gitignore` で除外。ローカルに配置してください |
 | `corpus/esconv-ja/ESconvja.json` | 日本語訳ESConv。各対話に `dialogue_id` と `dialog`、各発話に `turn_num`・`speaker`・`content` が必要です。 | 除外 |
 
-判定する属性の種類と値は `definitions.yaml` から読み込み、出力のJSON Schemaも同じファイルから作ります。属性を追加・削除するときは `definitions.yaml` だけを編集すればよく、コードとプロンプトの変更は不要です。
+判定する属性の種類と値は `definitions.yaml` から読み込み、出力のJSON Schemaも同じファイルから作ります。属性を追加・削除するときは `definitions.yaml` だけを編集すればよく、コードとプロンプトの変更は不要です。属性ごとの判定ルールは各項目の `rules`（文字列のリスト）に書きます。プロンプトでは「値」の後に「判定ルール:」として箇条書きで入ります。`definitions.yaml` からプロンプトを作る処理は [`label/prompt_builder.py`](label/prompt_builder.py) にまとめてあり、`elyza_label.py` と `swallow_label.py` の両方がこれを使います。
 
 ### 実行方法
 
