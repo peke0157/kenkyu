@@ -71,6 +71,7 @@ attributes:
           label: "0"
         - utterance: ええ、本当に…今まで経験した中で最悪の年でした…
           reason: 最悪の年でしたと言っているが、自信の生活に影響しているまでの表現が見られないので、生活への支障無し。
+          label: "0"
 
     - key: negative_aspects
       name: ②否定的な側面
@@ -96,6 +97,7 @@ attributes:
           label: "2"
         - utterance: 親しい関係というわけじゃないんです。それも複雑にしている理由の一つです。
           reason: 親しい関係というわけではないという発言から、自身の状況に対する複雑な内容を言っているが、否定的かは不明なので、否定的側面は曖昧。
+          label: "2"
 
 
     - key: introspection

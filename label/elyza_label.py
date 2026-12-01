@@ -135,7 +135,7 @@ def judge_self_disclosure(text):
         {"role": "system", "content": instructions},
         {"role": "user", "content": input_json},
     ]
-    print(messages)
+    print(messages[1])  # システムプロンプトは長いので、入力（user）だけを表示する
 
     # 入力のトークン数を数え、コンテキストに収まる範囲で出力上限を決める
     # （64 はチャットテンプレートの特殊トークン分の余裕）

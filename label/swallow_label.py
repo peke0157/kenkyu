@@ -157,7 +157,7 @@ def judge_self_disclosure(text):
         {"role": "system", "content": instructions},
         {"role": "user", "content": input_json},
     ]
-    print(messages)
+    print(messages[1])  # システムプロンプトは長いので、入力（user）だけを表示する
 
     # Swallow 公式のチャットテンプレートでトークン化する
     inputs = tokenizer.apply_chat_template(
