@@ -39,6 +39,7 @@ Git追跡中のファイルを現在の配置に合わせて示しています�
 ```text
 kenkyu/
 ├── .gitignore
+├── .python-version
 ├── README.md
 ├── requirements.txt
 ├── dialogues/
@@ -215,6 +216,36 @@ CUDA_VISIBLE_DEVICES=1 python label/swallow_label.py # 使うGPUを指定する�
 python -m pip install -r requirements.txt
 ```
 
+### uvを使う場合
+
+[uv](https://docs.astral.sh/uv/) を使う場合は、`pip` の代わりに次の手順で仮想環境の作成とインストールを行います。`requirements.txt` の `--extra-index-url`（PyTorchのCUDA版の取得先）はuvでもそのまま読み込まれます。
+
+```bash
+# uv本体のインストール（未導入の場合のみ）
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# リポジトリ直下に .venv を作成（.python-version により Python 3.13 が使われます）
+uv venv
+
+# requirements.txt の依存ライブラリを .venv にインストール
+uv pip install -r requirements.txt
+```
+
+Pythonのバージョンは、リポジトリ直下の `.python-version`（`uv python pin 3.13` で作成）で3.13に固定しています。このため `uv venv` だけで、どのマシンでも開発環境と同じ3.13の仮想環境ができます。3.13が入っていなければuvが自動でダウンロードします。
+
+スクリプトは、仮想環境を有効にしてから実行するか、`uv run` で実行します。
+
+```bash
+# 仮想環境を有効にする場合
+source .venv/bin/activate
+python dialogues/chat_keicyo_revised.py
+
+# 有効にせずに実行する場合（リポジトリ直下の .venv が使われます）
+uv run python dialogues/chat_keicyo_revised.py
+```
+
+`requirements.txt` を書き換えたときは、`uv pip sync requirements.txt` を使うと、ファイルに書かれていないライブラリを環境から削除して内容を完全に一致させられます。`llama-cpp-python` はソースからビルドされるため、C/C++のビルドツール（`build-essential`・`cmake`）が必要です。
+
 OpenAI APIキーを環境変数 `OPENAI_API_KEY` に設定します。`.env` を使う場合の書式は次のとおりです。修正版は現在 `dialogues/.env` を明示的に読み込むため、リポジトリ直下の `.env` を使うには読み込みパスの調整が必要です。\
 ※キーをGitに登録しないでください。
 
@@ -276,6 +307,9 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-05
+  - 「傾聴チャットの起動」に、uvで `requirements.txt` をインストール・実行する手順を追加しました。
+  - `.python-version` を追加し、uvで使うPythonのバージョンを3.13に固定しました。
 - 2026-12-01
   - `definitions.yaml` の各項目に判定ルール `rules`（文字列のリスト）を書けるようにしました。プロンプトでは「値」の後に「判定ルール:」として入ります。定義文に混ざっていたルールを `rules` に移しました。
   - `definitions.yaml` からプロンプトを作る処理を `label/prompt_builder.py` にまとめ、`elyza_label.py` と `swallow_label.py` の両方で使うようにしました。
