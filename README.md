@@ -23,6 +23,19 @@ uv pip install -r requirements.txt
 
 Pythonのバージョンは、リポジトリ直下の `.python-version`（`uv python pin 3.13` で作成）で3.13に固定しています。このため `uv venv` だけで、どのマシンでも開発環境と同じ3.13の仮想環境ができます。3.13が入っていなければuvが自動でダウンロードします。
 
+`.python-version` はGitで管理しているので、silver など別のマシンでも `git pull` すれば取得できます。まだ取得していない環境では、次のどちらかで3.13を指定してください。
+
+```bash
+# 方法1：バージョンを直接指定して作る（.python-version は作られない）
+uv venv --python 3.13
+
+# 方法2：.python-version を作ってから作る（以降は uv venv だけで3.13になる）
+uv python pin 3.13
+uv venv
+```
+
+すでに3.13以外で `.venv` を作っていた場合は、上のどちらかで作り直してから `uv pip install -r requirements.txt` をやり直してください。作られた環境のバージョンは `.venv/bin/python --version` で確認できます。
+
 スクリプトは、仮想環境を有効にしてから実行するか、`uv run` で実行します。
 
 ```bash
@@ -317,7 +330,7 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 - 2026-12-05
   - READMEの冒頭に「セットアップ」を設け、uvで `requirements.txt` をインストール・実行する手順と、pipでの手順をまとめました（以前は「傾聴チャットの起動」の中にありました）。
-  - `.python-version` を追加し、uvで使うPythonのバージョンを3.13に固定しました。
+  - `.python-version` を追加し、uvで使うPythonのバージョンを3.13に固定しました。`.python-version` が無い環境（`git pull` 前のsilverなど）での指定方法も記載しました。
 - 2026-12-01
   - `definitions.yaml` の各項目に判定ルール `rules`（文字列のリスト）を書けるようにしました。プロンプトでは「値」の後に「判定ルール:」として入ります。定義文に混ざっていたルールを `rules` に移しました。
   - `definitions.yaml` からプロンプトを作る処理を `label/prompt_builder.py` にまとめ、`elyza_label.py` と `swallow_label.py` の両方で使うようにしました。
