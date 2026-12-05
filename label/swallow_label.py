@@ -46,7 +46,7 @@ CORPUS_PATH = args.corpus.expanduser().resolve()
 DEF_PATH = PROJECT_ROOT / "definitions.yaml"
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
 # 実行ごとに outputs/swallow_label_output_1.json, _2.json ... と新しいファイルに保存する
-SAVE_PATH = next_output_path(PROJECT_ROOT / "outputs", "swallow_label_output")
+SAVE_PATH = next_output_path(PROJECT_ROOT / "output_label_data", "swallow_label_output")
 
 
 MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
