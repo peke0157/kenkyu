@@ -7,6 +7,7 @@ japanese-daily-dialogue/
 corpus/
 
 # ラベル付与済みデータ
+output_label_data
 data/processed/
 *.csv
 *.json
