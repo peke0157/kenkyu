@@ -27,7 +27,7 @@ CORPUS_PATH = args.corpus.expanduser().resolve()
 DEF_PATH = PROJECT_ROOT / "definitions.yaml"
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
 # 実行ごとに outputs/elyza_label_output_1.json, _2.json ... と新しいファイルに保存する
-SAVE_PATH = next_output_path(PROJECT_ROOT / "outputs", "elyza_label_output")
+SAVE_PATH = next_output_path(PROJECT_ROOT / "output_label_data", "elyza_label_output")
 
 
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
@@ -237,7 +237,7 @@ def save_list(chunk_list):
 def main():
     # 空のリストを用意
     all_labels = []
-    for dialogue in data[:5]:
+    for dialogue in data[400:1000]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
         label_list = label_dataset(dialogue["dialog"])
