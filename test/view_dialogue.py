@@ -9,6 +9,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "output_label_data"
+# 理由のキー名が「ラベル名_reason」になっていないもの
+REASON_KEYS = {"self_disclosure": "sd_reason"}
 
 
 def choose_file():
@@ -39,10 +41,12 @@ def show_dialogue(dialogue):
         print(f"\n[turn {turn.get('turn_num')}] {turn.get('speaker')}")
         print(f"  発話: {str(turn.get('content', '')).strip()}")
         # ラベル (xxx) とその理由 (xxx_reason) を並べて表示する
+        # self_disclosure の理由だけはキー名が sd_reason になっている
         for key, value in turn.items():
             if key in ("turn_num", "speaker", "content") or key.endswith("_reason"):
                 continue
-            reason = turn.get(f"{key}_reason")
+            reason_key = REASON_KEYS.get(key, f"{key}_reason")
+            reason = turn.get(reason_key)
             print(f"  - {key}: {value}" + (f"  ({reason})" if reason else ""))
     print()
 
