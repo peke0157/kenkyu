@@ -286,7 +286,7 @@ def save_list(chunk_list):
 def main():
     # 空のリストを用意
     all_labels = []
-    for dialogue in data[:100]:
+    for dialogue in data[:1300]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
         label_list = label_dataset(dialogue["dialog"])
