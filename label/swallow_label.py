@@ -55,9 +55,13 @@ MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
 QUANT = os.getenv("SWALLOW_QUANT", "4bit")
 # 入力＋出力の合計トークン数の上限（llama.cpp の n_ctx に相当）
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
-MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_N_TOKENS", "2048"))
+MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_N_TOKENS", "4096"))
 # 1回のモデル呼び出しで判定する発話数（長い対話はこの数ずつに分けて判定する）
 CHUNK_SIZE = int(os.getenv("LLAMA_CHUNK_SIZE", "6"))
+# 各塊の先頭の発話の前に、参照用として渡す直前の発話の最大数
+# seeker と supporter の両方の発話が入るまでさかのぼり、この数で打ち切る
+# （同じ話者が続くことがあるので、発話数は固定しない。0 なら文脈を渡さない）
+CONTEXT_MAX = int(os.getenv("LLAMA_CONTEXT_MAX", "6"))
 
 # 設定値の間違いを確認する
 if QUANT not in ("4bit", "8bit"):
@@ -68,6 +72,8 @@ if MAX_OUTPUT_TOKENS >= N_CTX:
     raise ValueError("LLAMA_N_TOKENSはLLAMA_N_CTXよりも小さくしてください。")
 if CHUNK_SIZE < 1:
     raise ValueError("LLAMA_CHUNK_SIZEは1以上にしてください。")
+if CONTEXT_MAX < 0:
+    raise ValueError("LLAMA_CONTEXT_MAXは0以上にしてください。")
 if not torch.cuda.is_available():
     raise RuntimeError(
         "GPUが見つかりません。bitsandbytesの量子化にはCUDA版のPyTorchとNVIDIA GPUが必要です。"
@@ -157,16 +163,20 @@ def make_response_schema(turn_nums, defs):
     }
 
 
-def judge_self_disclosure(text):
+def judge_self_disclosure(text, context=()):
+    """text: 判定する発話のリスト、context: その直前の発話（参照用で、ラベルは付けない）"""
 
-    input_data = [
-        {
+    def to_input(item):
+        return {
             "turn_num": item["turn_num"],
             "speaker": item["speaker"],
             "content": item["content"],
         }
-        for item in text
-    ]
+
+    input_data = {
+        "context": [to_input(item) for item in context],
+        "targets": [to_input(item) for item in text],
+    }
     input_json = json.dumps(input_data, ensure_ascii=False)
 
     messages = [
@@ -264,16 +274,30 @@ def judge_self_disclosure(text):
     return merged
 
 
-# 対話を CHUNK_SIZE 発話ずつに分ける
+# dialog[i] の直前から、seeker と supporter の両方の発話が入るまでさかのぼる（最大 max_turns 発話）
+def context_before(dialog, i, max_turns=CONTEXT_MAX):
+    ctx, seen = [], set()
+    for j in range(i - 1, max(-1, i - 1 - max_turns), -1):
+        ctx.insert(0, dialog[j])
+        seen.add(dialog[j]["speaker"])
+        if len(seen) == 2:
+            break
+    return ctx
+
+
+# 対話を CHUNK_SIZE 発話ずつに分け、(直前の文脈, 判定する発話) の組で返す
 def label_chunk(dialog, size=CHUNK_SIZE):
-    return [dialog[i : i + size] for i in range(0, len(dialog), size)]
+    return [
+        (context_before(dialog, i), dialog[i : i + size])
+        for i in range(0, len(dialog), size)
+    ]
 
 
 # ラベルを付与する関数（1対話分の判定結果をまとめて返す）
 def label_dataset(dialog):
     label_list = []
-    for chunk in label_chunk(dialog):
-        label_list.extend(judge_self_disclosure(chunk))
+    for context, chunk in label_chunk(dialog):
+        label_list.extend(judge_self_disclosure(chunk, context))
     return label_list
 
 
@@ -286,7 +310,7 @@ def save_list(chunk_list):
 def main():
     # 空のリストを用意
     all_labels = []
-    for dialogue in data[:1300]:
+    for dialogue in data[433:1300]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
         label_list = label_dataset(dialogue["dialog"])
