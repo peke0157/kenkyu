@@ -2,7 +2,7 @@
 # 使い方:
 #   python test/view_dialogue.py                 # ファイルを一覧から選ぶ
 #   python test/view_dialogue.py <JSONファイル>   # ファイルを直接指定
-# dialogue_id を入力するとその対話の中身を表示する。q で終了。
+# dialogue_id を入力するとその対話の中身を表示する。r でファイル選択に戻る、q で終了。
 import json
 import sys
 from pathlib import Path
@@ -14,18 +14,23 @@ REASON_KEYS = {"self_disclosure": "sd_reason"}
 
 
 def choose_file():
-    """output_label_data 内の空でない swallow_label*.json から1つ選ばせる"""
+    """output_label_data 内の空でない swallow_label*.json から1つ選ばせる (q なら None)"""
     files = sorted(
         (p for p in DATA_DIR.glob("swallow_label*.json") if p.stat().st_size > 0),
         key=lambda p: p.stat().st_mtime,
     )
     if not files:
         sys.exit(f"{DATA_DIR} に表示できる JSON ファイルがありません")
-    print("ファイルを選んでください (Enter で一番新しいファイル):")
+    print("ファイルを選んでください (Enter で一番新しいファイル, q で終了):")
     for i, p in enumerate(files, 1):
         print(f"  {i}: {p.name}")
     while True:
         s = input("番号: ").strip()
+        if s.lower() in ("q", "quit", "exit"):
+            return None
+        if s.lower() == "r":
+            print("ここが最初の画面なので戻れません")
+            continue
         if s == "":
             return files[-1]
         if s.isdigit() and 1 <= int(s) <= len(files):
@@ -51,8 +56,8 @@ def show_dialogue(dialogue):
     print()
 
 
-def main():
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else choose_file()
+def browse(path):
+    """ファイル内の対話を表示する。r で戻るなら True、q で終了なら False を返す"""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     dialogues = {d["dialogue_id"]: d for d in data}
@@ -60,9 +65,12 @@ def main():
     print(f"\n{path.name}: {len(ids)} 件 (dialogue_id {ids[0]} 〜 {ids[-1]})")
 
     while True:
-        s = input("dialogue_id を入力して下さい (q で終了): ").strip()
+        s = input("dialogue_id を入力して下さい (r でファイル選択に戻る, q で終了): ").strip()
         if s.lower() in ("q", "quit", "exit"):
-            break
+            return False
+        if s.lower() == "r":
+            print()
+            return True
         if not s.isdigit():
             print("数字を入力してください")
             continue
@@ -72,6 +80,11 @@ def main():
             continue
         show_dialogue(dialogue)
 
+
+def main():
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else choose_file()
+    while path is not None and browse(path):
+        path = choose_file()
 
 if __name__ == "__main__":
     try:

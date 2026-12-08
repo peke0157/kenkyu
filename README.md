@@ -144,7 +144,8 @@ kenkyu/
     ├── elyza_test.py
     ├── fscore.py
     ├── gpt_test.py
-    └── labeltest.py
+    ├── labeltest.py
+    └── view_dialogue.py
 ```
 
 `my_custom_bert/` は `.gitignore` で除外されています。傾聴・共感チャットの実行時にはローカルに配置してください。`outputs/` も追跡対象ではなく、一部の実験用スクリプトはそこに生成したJSONファイルがあることを前提にしています。
@@ -263,6 +264,17 @@ CUDA_VISIBLE_DEVICES=1 python label/swallow_label.py # 使うGPUを指定する�
 | `LLAMA_CHUNK_SIZE` | `6` | 1回のモデル呼び出しで判定する発話数 |
 | `PYTORCH_CUDA_ALLOC_CONF` | `expandable_segments:True` | VRAMの断片化を減らす設定。スクリプト内で既定値を設定します |
 
+### 判定結果の確認（`view_dialogue.py`）
+
+[`test/view_dialogue.py`](test/view_dialogue.py) は、`output_label_data/` にある `swallow_label*.json` の判定結果を `dialogue_id` ごとに表示するスクリプトです。各発話のラベルと理由を並べて表示します。
+
+```bash
+python test/view_dialogue.py                  # ファイルを一覧から選ぶ（Enter で一番新しいファイル）
+python test/view_dialogue.py <JSONファイル>    # ファイルを直接指定する
+```
+
+`dialogue_id` を入力するとその対話を表示します。`r` でファイル選択に戻り、`q` で終了します。
+
 ## 傾聴チャットの起動
 
 依存ライブラリは、先に[セットアップ](#セットアップ)の手順でインストールしておきます。
@@ -328,6 +340,8 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-08
+  - `test/view_dialogue.py` で、`dialogue_id` の入力中に `r` を押すとファイル選択に戻れるようにしました。ファイル選択でも `q` で終了できます。
 - 2026-12-05
   - READMEの冒頭に「セットアップ」を設け、uvで `requirements.txt` をインストール・実行する手順と、pipでの手順をまとめました（以前は「傾聴チャットの起動」の中にありました）。
   - `.python-version` を追加し、uvで使うPythonのバージョンを3.13に固定しました。`.python-version` が無い環境（`git pull` 前のsilverなど）での指定方法も記載しました。
