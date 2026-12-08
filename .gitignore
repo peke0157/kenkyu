@@ -5,6 +5,7 @@
 data/raw/
 japanese-daily-dialogue/
 corpus/
+esconv-ja/
 
 # ラベル付与済みデータ
 output_label_data/
