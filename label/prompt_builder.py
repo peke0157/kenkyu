@@ -13,7 +13,9 @@ def load_definition(path):
     return defs
 
 
-# 1属性の定義をテキスト化（定義 → 値 → 判定ルール → 例 の順）
+# 1属性の定義をテキスト化（定義 → 値 → 種類 → 判定ルール → 例 の順）
+# 種類（types）は definitions_type.yaml のように types を書いた項目だけに出る。
+# types が無い項目（今の definitions.yaml）の出力は、types を導入する前と同じ。
 def render_item(item):
     lines = [
         f"## {item['name']} (キー: {item['key']})",
@@ -22,6 +24,11 @@ def render_item(item):
     ]
     for value, desc in item.get("values", {}).items():
         lines.append(f'- "{value}": {desc}')
+    types = item.get("types") or []
+    if types:
+        lines.append("種類（上から順に検討し、1つ選ぶ。選んだ種類で値が決まる）:")
+        for t in types:
+            lines.append(f'- {t["name"]}: {str(t["description"]).strip()} → "{t["label"]}"')
     rules = item.get("rules") or []
     if rules:
         lines.append("判定ルール:")
@@ -31,7 +38,8 @@ def render_item(item):
     if examples:
         lines.append("例:")
         for ex in examples:
-            lines.append(f'- 発話: {ex["utterance"]} 理由: {ex["reason"]} → "{ex["label"]}"')
+            kind = f' 種類: {ex["type"]}' if ex.get("type") else ""
+            lines.append(f'- 発話: {ex["utterance"]} 理由: {ex["reason"]}{kind} → "{ex["label"]}"')
     return "\n".join(lines)
 
 

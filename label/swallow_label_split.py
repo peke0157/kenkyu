@@ -6,8 +6,13 @@
 #      属性の判定は発話の中の語句だけで行う。発話に「それ」「その」などの指示語があるときに限り、
 #      指している内容を知るために直前の1発話を context として渡す（gate には従来どおり context を渡す）
 #      出力する属性の順番は、--attrs の順ではなく definitions.yaml の順にそろえる
-# definitions.yaml はそのまま使う（定義・ルール・例文は swallow_label.py と同じ）。
-# 出力の形式は swallow_label.py と同じなので、test/view_dialogue.py で表示できる。
+# 定義ファイルは --defs で指定する（既定は definitions.yaml。swallow_label.py と同じ定義・ルール・例文）。
+# types（発話の種類）を書いた定義ファイル（definitions_type.yaml）を使うと、その項目は
+#   「理由 → 種類 → 値」の順に出力させ、値は種類から変換表で決める（本命案）。
+#   モデル自身が出した値も <キー>_llm に残すので、1回の実行で中間案（モデルの値）とも比べられる。
+#   gate で属性を判定するかどうかは、種類から決めた self_disclosure で決める。
+# 出力の形式は swallow_label.py と同じ（types を使うと <キー>_type と <キー>_llm が増える）ので、
+# test/view_dialogue.py で表示できる。
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
@@ -50,10 +55,12 @@ parser.add_argument(
     "--attrs",
     default="Disruption_life,psychological_resistance,negative_aspects+introspection",
 )
+# 定義ファイル（types を使う比較では definitions_type.yaml を指定する）
+parser.add_argument("--defs", type=Path, default=PROJECT_ROOT / "definitions.yaml")
 args = parser.parse_args()
 CORPUS_PATH = args.corpus.expanduser().resolve()
 
-DEF_PATH = PROJECT_ROOT / "definitions.yaml"
+DEF_PATH = args.defs.expanduser().resolve()
 GATE_PROMPT_PATH = PROJECT_ROOT / "prompts/split/gate.md"
 ATTR_PROMPT_PATH = PROJECT_ROOT / "prompts/split/attribute.md"
 SAVE_PATH = next_output_path(PROJECT_ROOT / "output_label_data", "swallow_label_split_output")
@@ -87,11 +94,36 @@ ATTR_GROUPS = [
 ALL_KEYS = [k for group in ATTR_GROUPS for k in group]
 for k in ALL_KEYS:
     if k not in attr_by_key:
-        raise ValueError(f"--attrs の {k} は definitions.yaml にありません（{list(attr_by_key)}）。")
+        raise ValueError(f"--attrs の {k} は {DEF_PATH.name} にありません（{list(attr_by_key)}）。")
 if len(ALL_KEYS) != len(set(ALL_KEYS)):
     raise ValueError("--attrs に同じ属性が2回以上指定されています。")
 # 出力する属性の順番（definitions.yaml の順。--attrs の判定順には左右されない）
 OUTPUT_ORDER = [k for k in attr_by_key if k in ALL_KEYS]
+
+
+def type_table(item):
+    """types（発話の種類）の {種類名: 値} を返す。types が無い項目は空の辞書"""
+    table = {str(t["name"]): str(t["label"]) for t in item.get("types") or []}
+    if not table:
+        return table
+    values = {str(v) for v in item["values"]}
+    for name, label in table.items():
+        if label not in values:
+            raise ValueError(f"{item['key']} の種類「{name}」の値 {label} が values にありません。")
+    # 例の種類と値が変換表と食い違っていないかを起動時に確かめる
+    for ex in item.get("example") or []:
+        if table.get(ex.get("type")) != str(ex["label"]):
+            raise ValueError(f"{item['key']} の例の種類と値が食い違っています: {ex['utterance']}")
+    return table
+
+
+# キー → {種類名: 値}。types を書いていない項目は入れない
+TYPE_TABLES = {
+    item["key"]: type_table(item)
+    for item in [definitions["gate"]] + [attr_by_key[k] for k in ALL_KEYS]
+    if item.get("types")
+}
+GATE_KEY = definitions["gate"]["key"]  # self_disclosure
 
 
 def group_name(group):
@@ -111,9 +143,43 @@ def fill(template, mapping):
     return template
 
 
+def method_line(subject, reason_key, type_key):
+    if type_key is None:
+        return f"- {subject}、まず{reason_key}判定理由を1〜2文で簡潔に書き、その理由に沿って値を決める。"
+    return (
+        f"- {subject}、まず{reason_key}判定理由を1〜2文で簡潔に書き、"
+        f"次に{type_key}発話の種類を1つ選び、その種類に沿って値を決める。"
+    )
+
+
+# types が無い定義ファイルでは、types を導入する前とまったく同じ指示文になる
+GATE_TYPE_KEY = f"{GATE_KEY}_type" if GATE_KEY in TYPE_TABLES else None
 gate_instructions = fill(
-    GATE_PROMPT_PATH.read_text(encoding="utf-8"), {"GATE": render_item(definitions["gate"])}
+    GATE_PROMPT_PATH.read_text(encoding="utf-8"),
+    {
+        "GATE": render_item(definitions["gate"]),
+        "METHOD": method_line(
+            "各発話では",
+            " sd_reason で自己開示の有無の",
+            GATE_TYPE_KEY and f" {GATE_TYPE_KEY} で",
+        ),
+        "KEYS": "\n".join(
+            ["- turn_num: 発話番号", "- sd_reason: 自己開示の有無の判定理由"]
+            + ([f"- {GATE_TYPE_KEY}: 発話の種類（自己開示の有無の「種類」から1つ選ぶ）"] if GATE_TYPE_KEY else [])
+            + [f"- {GATE_KEY}: 自己開示の有無の判定結果"]
+        ),
+    },
 )
+
+
+def attr_keys_text(k):
+    lines = [f"- {k}_reason: 「{short_name(k)}」の判定理由"]
+    if k in TYPE_TABLES:
+        lines.append(f"- {k}_type: 「{short_name(k)}」の発話の種類（「種類」から1つ選ぶ）")
+    lines.append(f"- {k}: 「{short_name(k)}」の判定結果")
+    return "\n".join(lines)
+
+
 attr_template = ATTR_PROMPT_PATH.read_text(encoding="utf-8")
 attr_instructions = {
     group_name(group): fill(
@@ -122,9 +188,14 @@ attr_instructions = {
             # 例: 「否定的な側面」と「内面性の有無」
             "ATTR_NAMES": "と".join(f"「{short_name(k)}」" for k in group),
             "ATTRIBUTES": "\n\n".join(render_item(attr_by_key[k]) for k in group),
-            "KEYS": "\n".join(
-                f"- {k}_reason: 「{short_name(k)}」の判定理由\n- {k}: 「{short_name(k)}」の判定結果"
-                for k in group
+            "KEYS": "\n".join(attr_keys_text(k) for k in group),
+            "METHOD": method_line(
+                "各属性について",
+                "",
+                # 例: 「 Disruption_life_type で」。種類のある属性が無いグループは None（従来と同じ文）
+                " " + "・".join(f"{k}_type" for k in group if k in TYPE_TABLES) + " で"
+                if any(k in TYPE_TABLES for k in group)
+                else None,
             ),
         },
     )
@@ -160,6 +231,8 @@ eos_ids = set(eos_ids if isinstance(eos_ids, list) else [eos_ids])
 # 段階ごとの所要時間と呼び出し回数（最後に表示する）
 stats = {"gate": {"calls": 0, "sec": 0.0, "out_tokens": 0}}
 stats.update({group_name(g): {"calls": 0, "sec": 0.0, "out_tokens": 0} for g in ATTR_GROUPS})
+# types を使う項目で、種類から決めた値とモデル自身の値が食い違った件数（最後に表示する）
+type_mismatch = {k: {"total": 0, "mismatch": 0} for k in TYPE_TABLES}
 
 
 # ---------- 共通処理 ----------
@@ -173,6 +246,27 @@ def obj(properties):
 
 
 REASON = {"type": "string", "minLength": 1}
+
+
+def value_props(item):
+    """「(種類) → 値」のスキーマ。types がある項目は 種類 → 値 の順に出力させる"""
+    key = item["key"]
+    props = {}
+    if key in TYPE_TABLES:
+        props[f"{key}_type"] = {"type": "string", "enum": list(TYPE_TABLES[key])}
+    props[key] = {"type": "string", "enum": [str(v) for v in item["values"].keys()]}
+    return props
+
+
+def apply_type(result, key):
+    """types がある項目は、値を種類から決め直し、モデル自身の値を <キー>_llm に残す"""
+    if key not in TYPE_TABLES:
+        return {key: result[key]}
+    llm_value = result[key]
+    value = TYPE_TABLES[key][result[f"{key}_type"]]
+    type_mismatch[key]["total"] += 1
+    type_mismatch[key]["mismatch"] += value != llm_value
+    return {f"{key}_type": result[f"{key}_type"], key: value, f"{key}_llm": llm_value}
 
 
 def array_of(items):
@@ -261,7 +355,7 @@ def judge_gate(dialog):
                     {
                         "turn_num": {"const": x["turn_num"]},
                         "sd_reason": REASON,
-                        "self_disclosure": {"type": "string", "enum": ["0", "1"]},
+                        **value_props(definitions["gate"]),  # (self_disclosure_type →) self_disclosure
                     }
                 )
                 for x in chunk
@@ -287,12 +381,9 @@ def judge_attributes(group, dialog, i):
     x = dialog[i]
     properties = {"turn_num": {"const": x["turn_num"]}}
     for key in group:
-        # 属性ごとに「理由 → 値」の順で出力させる
+        # 属性ごとに「理由 → (種類 →) 値」の順で出力させる
         properties[f"{key}_reason"] = REASON
-        properties[key] = {
-            "type": "string",
-            "enum": [str(v) for v in attr_by_key[key]["values"].keys()],
-        }
+        properties.update(value_props(attr_by_key[key]))
     name = group_name(group)
     r = generate(name, attr_instructions[name], [x], attr_context(dialog, i), array_of([obj(properties)]))
     return {k: v for k, v in r[x["turn_num"]].items() if k != "turn_num"}
@@ -308,20 +399,21 @@ def label_dialog(dialog):
             "speaker": x["speaker"],
             "content": x["content"],
             "sd_reason": g["sd_reason"],
-            "self_disclosure": g["self_disclosure"],
+            **apply_type(g, GATE_KEY),  # (self_disclosure_type →) self_disclosure (→ self_disclosure_llm)
         }
-        if g["self_disclosure"] == "1":
+        if row[GATE_KEY] == "1":
             results = {}
             for group in ATTR_GROUPS:  # 判定は --attrs のグループ単位
                 results.update(judge_attributes(group, dialog, i))
             for key in OUTPUT_ORDER:  # 出力は definitions.yaml の順に並べ直す
                 row[f"{key}_reason"] = results[f"{key}_reason"]
-                row[key] = results[key]
+                row.update(apply_type(results, key))
         merged.append(row)
     return merged
 
 
 def main():
+    print(f"定義ファイル: {DEF_PATH} / 種類（types）を使う項目: {list(TYPE_TABLES) or 'なし'}")
     print(f"判定する属性（1回の呼び出し単位）: {ATTR_GROUPS} / 対話: data[{args.start}:{args.end}]")
     all_labels = []
     for dialogue in data[args.start : args.end]:
@@ -337,6 +429,11 @@ def main():
         total += s["sec"]
         print(f"  {stage}: {s['calls']}回 / {s['sec']:.1f}s / 出力 {s['out_tokens']} tokens")
     print(f"  合計: {total:.1f}s")
+    if type_mismatch:
+        print("\n種類から決めた値と、モデル自身の値（<キー>_llm）の食い違い")
+        for key, m in type_mismatch.items():
+            rate = m["mismatch"] / m["total"] if m["total"] else 0.0
+            print(f"  {key}: {m['mismatch']}/{m['total']}件（{rate:.1%}）")
     print(f"保存完了: {SAVE_PATH}")
 
 
