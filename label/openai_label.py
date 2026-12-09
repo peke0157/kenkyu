@@ -26,15 +26,15 @@ parser.add_argument(
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
 # 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
-parser.add_argument("--start", type=int, default=433)
-parser.add_argument("--end", type=int, default=443)
+parser.add_argument("--start", type=int, default=1001)
+parser.add_argument("--end", type=int, default=1010)
 args = parser.parse_args()
 CORPUS_PATH = args.corpus.expanduser().resolve()
 
 DEF_PATH = PROJECT_ROOT / "definitions.yaml"
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
 
-OPENAI_MODEL = os.getenv("OPENAI_LABEL_MODEL", "gpt-6.1-luna")
+OPENAI_MODEL = os.getenv("OPENAI_LABEL_MODEL", "gpt-6-luna")
 # 1回のAPI呼び出しで判定する発話数（swallow_label.py と同じ既定値）
 CHUNK_SIZE = int(os.getenv("LLAMA_CHUNK_SIZE", "6"))
 # 各塊の先頭の発話の前に、参照用として渡す直前の発話の最大数（swallow_label.py と同じ）
@@ -50,7 +50,9 @@ if CONTEXT_MAX < 0:
 # APIキーは環境変数 OPENAI_API_KEY か、リポジトリ直下の .env から読む
 load_dotenv(PROJECT_ROOT / ".env")
 if not os.getenv("OPENAI_API_KEY"):
-    raise RuntimeError("OPENAI_API_KEY が設定されていません（環境変数かリポジトリ直下の .env に書いてください）。")
+    raise RuntimeError(
+        "OPENAI_API_KEY が設定されていません（環境変数かリポジトリ直下の .env に書いてください）。"
+    )
 
 with CORPUS_PATH.open("r", encoding="utf-8") as f:
     data = json.load(f)
@@ -93,17 +95,31 @@ def make_response_schema(turn_nums, defs):
         with_attrs[f"{item['key']}_reason"] = {"type": "string"}
         with_attrs[item["key"]] = enum_of(item["values"].keys())
 
-    return obj({"labels": {"type": "array", "items": {"anyOf": [no_disclosure, obj(with_attrs)]}}})
+    return obj(
+        {
+            "labels": {
+                "type": "array",
+                "items": {"anyOf": [no_disclosure, obj(with_attrs)]},
+            }
+        }
+    )
 
 
 def to_input(item):
-    return {"turn_num": item["turn_num"], "speaker": item["speaker"], "content": item["content"]}
+    return {
+        "turn_num": item["turn_num"],
+        "speaker": item["speaker"],
+        "content": item["content"],
+    }
 
 
 def judge_self_disclosure(text, context=()):
     """text: 判定する発話のリスト、context: その直前の発話（参照用で、ラベルは付けない）"""
     input_json = json.dumps(
-        {"context": [to_input(x) for x in context], "targets": [to_input(x) for x in text]},
+        {
+            "context": [to_input(x) for x in context],
+            "targets": [to_input(x) for x in text],
+        },
         ensure_ascii=False,
     )
     print({"role": "user", "content": input_json})
@@ -150,14 +166,23 @@ def judge_self_disclosure(text, context=()):
         else:
             got = [r["turn_num"] for r in result_list]
             if got != expected:
-                problem = f"turn_numが入力と一致しません（入力 {expected} / 出力 {got}）"
-            elif any(not str(v).strip() for r in result_list for k, v in r.items() if k.endswith("_reason")):
+                problem = (
+                    f"turn_numが入力と一致しません（入力 {expected} / 出力 {got}）"
+                )
+            elif any(
+                not str(v).strip()
+                for r in result_list
+                for k, v in r.items()
+                if k.endswith("_reason")
+            ):
                 problem = "空の理由があります"
         if problem is None:
             break
         print(f"警告: {problem}（{attempt}/{MAX_ATTEMPTS}回目）")
     else:
-        raise RuntimeError(f"{MAX_ATTEMPTS}回試しても正しい形式の出力が得られませんでした: {problem}")
+        raise RuntimeError(
+            f"{MAX_ATTEMPTS}回試しても正しい形式の出力が得られませんでした: {problem}"
+        )
 
     # モデルの判定結果に、元の発話（speaker・content）を付け足す（swallow_label.py と同じ形）
     return [
@@ -186,7 +211,9 @@ def context_before(dialog, i, max_turns=CONTEXT_MAX):
 def label_dataset(dialog):
     label_list = []
     for i in range(0, len(dialog), CHUNK_SIZE):
-        label_list.extend(judge_self_disclosure(dialog[i : i + CHUNK_SIZE], context_before(dialog, i)))
+        label_list.extend(
+            judge_self_disclosure(dialog[i : i + CHUNK_SIZE], context_before(dialog, i))
+        )
     return label_list
 
 
@@ -196,7 +223,9 @@ def main():
     for dialogue in data[args.start : args.end]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
-        all_labels.append({"dialogue_id": dialogue_id, "labels": label_dataset(dialogue["dialog"])})
+        all_labels.append(
+            {"dialogue_id": dialogue_id, "labels": label_dataset(dialogue["dialog"])}
+        )
         with SAVE_PATH.open("w", encoding="utf-8") as f:
             json.dump(all_labels, f, ensure_ascii=False, indent=4)
 

@@ -16,7 +16,7 @@ REASON_KEYS = {"self_disclosure": "sd_reason"}
 def choose_file():
     """output_label_data 内の空でない swallow_label*.json から1つ選ばせる (q なら None)"""
     files = sorted(
-        (p for p in DATA_DIR.glob("swallow_label*.json") if p.stat().st_size > 0),
+        (p for p in DATA_DIR.glob("*.json") if p.stat().st_size > 0),
         key=lambda p: p.stat().st_mtime,
     )
     if not files:
@@ -65,7 +65,9 @@ def browse(path):
     print(f"\n{path.name}: {len(ids)} 件 (dialogue_id {ids[0]} 〜 {ids[-1]})")
 
     while True:
-        s = input("dialogue_id を入力して下さい (r でファイル選択に戻る, q で終了): ").strip()
+        s = input(
+            "dialogue_id を入力して下さい (r でファイル選択に戻る, q で終了): "
+        ).strip()
         if s.lower() in ("q", "quit", "exit"):
             return False
         if s.lower() == "r":
@@ -85,6 +87,7 @@ def main():
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else choose_file()
     while path is not None and browse(path):
         path = choose_file()
+
 
 if __name__ == "__main__":
     try:
