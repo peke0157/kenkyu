@@ -3,6 +3,9 @@
 #   2. 自己開示有り（"1"）の発話だけを、属性のグループごとに別の呼び出しで1発話ずつ判定する（prompts/split/attribute.md）
 #      プロンプトには判定するグループの属性の定義だけを入れ、他の属性の定義・ルール・例は入れない
 #      グループは --attrs で指定する（カンマで区切ると別の呼び出し、+ でつなぐと同じ呼び出しで判定する）
+#      属性の判定は発話の中の語句だけで行う。発話に「それ」「その」などの指示語があるときに限り、
+#      指している内容を知るために直前の1発話を context として渡す（gate には従来どおり context を渡す）
+#      出力する属性の順番は、--attrs の順ではなく definitions.yaml の順にそろえる
 # definitions.yaml はそのまま使う（定義・ルール・例文は swallow_label.py と同じ）。
 # 出力の形式は swallow_label.py と同じなので、test/view_dialogue.py で表示できる。
 import os
@@ -12,6 +15,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from pathlib import Path
 import json
+import re
 import time
 import argparse
 
@@ -37,8 +41,8 @@ parser.add_argument(
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
 # 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
-parser.add_argument("--start", type=int, default=433)
-parser.add_argument("--end", type=int, default=443)
+parser.add_argument("--start", type=int, default=1001)
+parser.add_argument("--end", type=int, default=1100)
 # 判定する属性のキー（definitions.yaml の key）
 # カンマで区切った単位が1回の呼び出しになり、+ でつないだ属性は同じ呼び出しでまとめて判定する
 # 既定: 生活への支障・心理的抵抗は1属性ずつ、否定的側面と内面性は2つまとめて判定する
@@ -86,6 +90,8 @@ for k in ALL_KEYS:
         raise ValueError(f"--attrs の {k} は definitions.yaml にありません（{list(attr_by_key)}）。")
 if len(ALL_KEYS) != len(set(ALL_KEYS)):
     raise ValueError("--attrs に同じ属性が2回以上指定されています。")
+# 出力する属性の順番（definitions.yaml の順。--attrs の判定順には左右されない）
+OUTPUT_ORDER = [k for k in attr_by_key if k in ALL_KEYS]
 
 
 def group_name(group):
@@ -180,10 +186,11 @@ def to_input(item):
 
 def generate(stage, system, targets, context, schema):
     """1回の呼び出しで targets を判定し、turn_num をキーにした辞書で返す"""
-    input_json = json.dumps(
-        {"context": [to_input(x) for x in context], "targets": [to_input(x) for x in targets]},
-        ensure_ascii=False,
-    )
+    # context が None のとき（属性の判定で指示語がない発話）は、入力に context のキー自体を入れない
+    payload = {"targets": [to_input(x) for x in targets]}
+    if context is not None:
+        payload = {"context": [to_input(x) for x in context], **payload}
+    input_json = json.dumps(payload, ensure_ascii=False)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": input_json}]
     inputs = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, return_dict=True, return_tensors="pt"
@@ -264,7 +271,18 @@ def judge_gate(dialog):
     return labels
 
 
-# ---------- 段階2: 属性のグループごと・1発話ずつ ----------
+# ---------- 段階2: 属性のグループごと・1発話ずつ（発話のみで判定する） ----------
+# 指示語（こ・そ・あ）。発話にこれがあるときだけ、指す内容を知るために直前の1発話を渡す
+# 「こう」「そう」「ああ」は「行こう」「辛そう」や感動詞と区別できないので入れていない
+DEMONSTRATIVE = re.compile(r"これ|それ|あれ|この|その|あの|ここ|そこ|こんな|そんな|あんな|こういう|そういう|ああいう")
+
+
+def attr_context(dialog, i):
+    if i > 0 and DEMONSTRATIVE.search(dialog[i]["content"]):
+        return [dialog[i - 1]]
+    return None  # 入力に context のキーを入れない
+
+
 def judge_attributes(group, dialog, i):
     x = dialog[i]
     properties = {"turn_num": {"const": x["turn_num"]}}
@@ -276,7 +294,7 @@ def judge_attributes(group, dialog, i):
             "enum": [str(v) for v in attr_by_key[key]["values"].keys()],
         }
     name = group_name(group)
-    r = generate(name, attr_instructions[name], [x], context_before(dialog, i), array_of([obj(properties)]))
+    r = generate(name, attr_instructions[name], [x], attr_context(dialog, i), array_of([obj(properties)]))
     return {k: v for k, v in r[x["turn_num"]].items() if k != "turn_num"}
 
 
@@ -293,8 +311,12 @@ def label_dialog(dialog):
             "self_disclosure": g["self_disclosure"],
         }
         if g["self_disclosure"] == "1":
-            for group in ATTR_GROUPS:
-                row.update(judge_attributes(group, dialog, i))
+            results = {}
+            for group in ATTR_GROUPS:  # 判定は --attrs のグループ単位
+                results.update(judge_attributes(group, dialog, i))
+            for key in OUTPUT_ORDER:  # 出力は definitions.yaml の順に並べ直す
+                row[f"{key}_reason"] = results[f"{key}_reason"]
+                row[key] = results[key]
         merged.append(row)
     return merged
 

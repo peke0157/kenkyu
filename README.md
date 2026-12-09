@@ -122,7 +122,8 @@ kenkyu/
 │   ├── label101-200.py
 │   ├── output_path.py
 │   ├── prompt_builder.py
-│   └── swallow_label.py
+│   ├── swallow_label.py
+│   └── swallow_label_split.py
 ├── practice/
 │   ├── ch07/
 │   │   ├── ex71.py
@@ -137,10 +138,14 @@ kenkyu/
 │   ├── kyokan.md
 │   ├── prompt.md
 │   ├── seed_plan_prompt.txt
-│   └── self-disclosure.md
+│   ├── self-disclosure.md
+│   └── split/
+│       ├── attribute.md
+│       └── gate.md
 └── test/
     ├── bertcheck.py
     ├── bertkyu.py
+    ├── compare_split.py
     ├── elyza_test.py
     ├── fscore.py
     ├── gpt_test.py
@@ -275,6 +280,74 @@ python test/view_dialogue.py <JSONファイル>    # ファイルを直接指定
 
 `dialogue_id` を入力するとその対話を表示します。`r` でファイル選択に戻り、`q` で終了します。
 
+## 属性ごとに分けたラベル付け（`swallow_label_split.py`）
+
+[`label/swallow_label_split.py`](label/swallow_label_split.py) は、`swallow_label.py` と同じラベル付けを、判定する項目ごとに別のモデル呼び出しに分けて行う比較実験用のスクリプトです。`swallow_label.py` は自己開示の有無と4属性を1回の呼び出しでまとめて判定しますが、その場合、ある属性の判定ルールに書かれた言い回し（「示唆」など）が他の属性の理由にも移ることがあります。分割版では、各呼び出しのプロンプトに判定する属性の定義だけを入れます。
+
+モデル、量子化、`definitions.yaml`、理由の書き方の制約、直前の発話（context）の渡し方は `swallow_label.py` と同じです。
+
+### 判定の流れ
+
+1. **自己開示の有無（gate）**：`prompts/split/gate.md` を使い、`LLAMA_CHUNK_SIZE` 発話ずつ判定します。プロンプトには属性の定義を入れません。
+2. **属性**：自己開示有り（`"1"`）の発話だけを、`prompts/split/attribute.md` を使って1発話ずつ判定します。`--attrs` で指定したグループごとに別の呼び出しになり、プロンプトにはそのグループの属性の定義だけが入ります。
+
+既定では、自己開示有りの発話1つにつき属性の呼び出しは3回です。
+
+| 呼び出し | プロンプトに入る定義 |
+| --- | --- |
+| 生活への支障 | 生活への支障だけ |
+| 心理的抵抗 | 心理的抵抗だけ |
+| 否定的側面＋内面性 | 否定的側面と内面性 |
+
+| 項目 | `swallow_label.py` | `swallow_label_split.py` |
+| --- | --- | --- |
+| 自己開示の有無 | 4属性と同じ呼び出し | 別の呼び出し（`LLAMA_CHUNK_SIZE` 発話ずつ） |
+| 属性 | 4属性をまとめて1回 | `--attrs` のグループごとに1回 |
+| 属性を1回で判定する発話数 | `LLAMA_CHUNK_SIZE` 発話 | 1発話 |
+| プロンプト | `prompts/self-disclosure.md` | `prompts/split/gate.md`・`prompts/split/attribute.md` |
+| 出力先 | `output_label_data/swallow_label_output_<番号>.json` | `output_label_data/swallow_label_split_output_<番号>.json` |
+
+自己開示有りの発話は対話の中で飛び飛びに現れるため、属性は1発話ずつ判定し、それぞれの直前の発話を context として渡します。このため、旧版との差には「属性を分けた効果」と「1発話ずつにした効果」の両方が含まれます。
+
+定義・値・判定ルール・例文は `definitions.yaml` から読み込みます（`prompt_builder.py` の `render_item` を使用）。理由の書き方の制約は `prompts/split/*.md` に直接書いているため、`prompts/self-disclosure.md` の制約を変えたときは、こちらにも同じ変更が必要です。
+
+出力の形式（キー名を含む）は `swallow_label.py` と同じなので、`test/view_dialogue.py` で表示できます。`--attrs` で指定しなかった属性のキーは出力されません。
+
+### 実行方法
+
+```bash
+python label/swallow_label_split.py                          # data[433:443] の10対話を判定する
+python label/swallow_label_split.py --start 433 --end 443    # 判定する対話の範囲（コーパスの添字）
+python label/swallow_label_split.py --attrs Disruption_life,psychological_resistance  # 2属性だけ判定する
+```
+
+| 引数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `--corpus` | `corpus/esconv-ja/ESconvja.json` | コーパスのパス |
+| `--start`・`--end` | `433`・`443` | `data[start:end]` の対話を判定する |
+| `--attrs` | `Disruption_life,psychological_resistance,negative_aspects+introspection` | 判定する属性の `key`。カンマで区切ると別の呼び出し、`+` でつなぐと同じ呼び出しでまとめて判定する |
+
+環境変数（`SWALLOW_QUANT`・`LLAMA_N_CTX`・`LLAMA_N_TOKENS`・`LLAMA_CHUNK_SIZE`・`LLAMA_CONTEXT_MAX`）は `swallow_label.py` と同じです。`LLAMA_CHUNK_SIZE` は自己開示の有無の判定だけに使います。
+
+実行の最後に、段階ごと（gate と属性のグループごと）の呼び出し回数・所要時間・出力トークン数を表示します。
+
+### 旧版との比較（`compare_split.py`）
+
+[`test/compare_split.py`](test/compare_split.py) は、`swallow_label.py` と `swallow_label_split.py` の出力を、共通の `dialogue_id` について比べるスクリプトです。
+
+```bash
+python test/compare_split.py <swallow_label.py の出力> <swallow_label_split.py の出力> [属性キー ...]
+```
+
+属性ごとに次の項目を表示します。属性キーを省略すると4属性すべてを比べます。
+
+- 理由に解釈表現（「示唆」「読み取れ」「ほのめか」）が含まれる割合
+- 理由に『』の引用が含まれる割合と、「該当する語句なし」で始まる割合
+- 隣り合う発話で理由が完全に一致する割合（前の発話の理由のコピー）
+- ラベルの分布、両方で判定した発話のラベル一致率、混同表
+
+自己開示の有無については、両方の出力での「有り」の件数と一致率を表示します。プロンプトの違いが結果に混ざらないように、比べる `swallow_label.py` の出力は、同じ `definitions.yaml` とプロンプトで同じ対話を判定したものを使ってください。
+
 ## 傾聴チャットの起動
 
 依存ライブラリは、先に[セットアップ](#セットアップ)の手順でインストールしておきます。
@@ -341,6 +414,7 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 ## 変更履歴
 
 - 2026-12-08
+  - 属性ごとに呼び出しを分けて判定する `label/swallow_label_split.py` と、そのプロンプト `prompts/split/gate.md`・`prompts/split/attribute.md`、旧版と比べる `test/compare_split.py` を追加しました。実際のモデルでの判定は未確認です。
   - `test/view_dialogue.py` で、`dialogue_id` の入力中に `r` を押すとファイル選択に戻れるようにしました。ファイル選択でも `q` で終了できます。
 - 2026-12-05
   - READMEの冒頭に「セットアップ」を設け、uvで `requirements.txt` をインストール・実行する手順と、pipでの手順をまとめました（以前は「傾聴チャットの起動」の中にありました）。
