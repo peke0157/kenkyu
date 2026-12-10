@@ -46,7 +46,7 @@ parser.add_argument(
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
 # 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
-parser.add_argument("--start", type=int, default=1001)
+parser.add_argument("--start", type=int, default=1000)
 parser.add_argument("--end", type=int, default=1100)
 # 判定する属性のキー（definitions.yaml の key）
 # カンマで区切った単位が1回の呼び出しになり、+ でつないだ属性は同じ呼び出しでまとめて判定する
@@ -56,7 +56,7 @@ parser.add_argument(
     default="Disruption_life,psychological_resistance,negative_aspects+introspection",
 )
 # 定義ファイル（types を使う比較では definitions_type.yaml を指定する）
-parser.add_argument("--defs", type=Path, default=PROJECT_ROOT / "definitions.yaml")
+parser.add_argument("--defs", type=Path, default=PROJECT_ROOT / "definitions_type.yaml")
 args = parser.parse_args()
 CORPUS_PATH = args.corpus.expanduser().resolve()
 
