@@ -9,16 +9,19 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "output_label_data"
+# ファイル選択で表示する件数 (更新日時の新しい順)
+MAX_FILES = 15
 # 理由のキー名が「ラベル名_reason」になっていないもの
 REASON_KEYS = {"self_disclosure": "sd_reason"}
 
 
 def choose_file():
-    """output_label_data 内の空でない swallow_label*.json から1つ選ばせる (q なら None)"""
+    """output_label_data 内の空でない JSON のうち新しい順 MAX_FILES 件から1つ選ばせる (q なら None)"""
     files = sorted(
         (p for p in DATA_DIR.glob("*.json") if p.stat().st_size > 0),
         key=lambda p: p.stat().st_mtime,
-    )
+        reverse=True,
+    )[:MAX_FILES]
     if not files:
         sys.exit(f"{DATA_DIR} に表示できる JSON ファイルがありません")
     print("ファイルを選んでください (Enter で一番新しいファイル, q で終了):")
@@ -32,7 +35,7 @@ def choose_file():
             print("ここが最初の画面なので戻れません")
             continue
         if s == "":
-            return files[-1]
+            return files[0]
         if s.isdigit() and 1 <= int(s) <= len(files):
             return files[int(s) - 1]
         print("正しい番号を入力してください")
