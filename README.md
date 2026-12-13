@@ -150,6 +150,7 @@ kenkyu/
     ├── fscore.py
     ├── gpt_test.py
     ├── labeltest.py
+    ├── show_split_prompt.py
     └── view_dialogue.py
 ```
 
@@ -284,7 +285,7 @@ python test/view_dialogue.py <JSONファイル>    # ファイルを直接指定
 
 [`label/swallow_label_split.py`](label/swallow_label_split.py) は、`swallow_label.py` と同じラベル付けを、判定する項目ごとに別のモデル呼び出しに分けて行う比較実験用のスクリプトです。`swallow_label.py` は自己開示の有無と4属性を1回の呼び出しでまとめて判定しますが、その場合、ある属性の判定ルールに書かれた言い回し（「示唆」など）が他の属性の理由にも移ることがあります。分割版では、各呼び出しのプロンプトに判定する属性の定義だけを入れます。
 
-モデル、量子化、`definitions.yaml`、理由の書き方の制約、直前の発話（context）の渡し方は `swallow_label.py` と同じです。
+モデル、量子化、理由の書き方の制約は `swallow_label.py` と同じです。定義ファイルの既定は、発話の種類（types）を書いた `definitions_type.yaml` です（`--defs` で変更できます）。直前の発話（context）は自己開示の有無（gate）の判定だけに渡し、属性の判定には渡しません。
 
 ### 判定の流れ
 
@@ -307,7 +308,9 @@ python test/view_dialogue.py <JSONファイル>    # ファイルを直接指定
 | プロンプト | `prompts/self-disclosure.md` | `prompts/split/gate.md`・`prompts/split/attribute.md` |
 | 出力先 | `output_label_data/swallow_label_output_<番号>.json` | `output_label_data/swallow_label_split_output_<番号>.json` |
 
-自己開示有りの発話は対話の中で飛び飛びに現れるため、属性は1発話ずつ判定し、それぞれの直前の発話を context として渡します。このため、旧版との差には「属性を分けた効果」と「1発話ずつにした効果」の両方が含まれます。
+自己開示有りの発話は対話の中で飛び飛びに現れるため、属性は1発話ずつ判定します。属性の判定は発話の中の語句だけで行い、context は渡しません（2026-12-13 まで、指示語のある発話にだけ直前の1発話を渡していました）。このため、旧版との差には「属性を分けた効果」「1発話ずつにした効果」「context を渡さない効果」が含まれます。
+
+定義ファイルの項目に `types`（発話の種類）を書くと、その項目は「理由 → 種類 → 値」の順に出力させ、値は種類から変換表で決めます。出力には `<キー>_type` と、モデル自身が出した値 `<キー>_llm` が加わります。起動時に、例（`example`）の種類と値が変換表と一致しているかを確かめ、食い違っていれば止まります。
 
 定義・値・判定ルール・例文は `definitions.yaml` から読み込みます（`prompt_builder.py` の `render_item` を使用）。理由の書き方の制約は `prompts/split/*.md` に直接書いているため、`prompts/self-disclosure.md` の制約を変えたときは、こちらにも同じ変更が必要です。
 
@@ -316,20 +319,32 @@ python test/view_dialogue.py <JSONファイル>    # ファイルを直接指定
 ### 実行方法
 
 ```bash
-python label/swallow_label_split.py                          # data[433:443] の10対話を判定する
-python label/swallow_label_split.py --start 433 --end 443    # 判定する対話の範囲（コーパスの添字）
+python label/swallow_label_split.py                          # data[0:350]（dialogue_id 1〜350）を判定する
+python label/swallow_label_split.py --start 350 --end 700    # dialogue_id 351〜700 を判定する（添字なので dialogue_id は添字＋1）
+python label/swallow_label_split.py --defs definitions.yaml   # types の無い定義ファイルで判定する
 python label/swallow_label_split.py --attrs Disruption_life,psychological_resistance  # 2属性だけ判定する
 ```
 
 | 引数 | 既定値 | 内容 |
 | --- | --- | --- |
 | `--corpus` | `corpus/esconv-ja/ESconvja.json` | コーパスのパス |
-| `--start`・`--end` | `433`・`443` | `data[start:end]` の対話を判定する |
+| `--start`・`--end` | `0`・`350` | `data[start:end]` の対話を判定する（コーパスの添字。dialogue_id は添字＋1）。範囲ごとにスクリプトを複製せず、この引数で指定する |
+| `--defs` | `definitions_type.yaml` | 定義ファイル |
 | `--attrs` | `Disruption_life,psychological_resistance,negative_aspects+introspection` | 判定する属性の `key`。カンマで区切ると別の呼び出し、`+` でつなぐと同じ呼び出しでまとめて判定する |
 
 環境変数（`SWALLOW_QUANT`・`LLAMA_N_CTX`・`LLAMA_N_TOKENS`・`LLAMA_CHUNK_SIZE`・`LLAMA_CONTEXT_MAX`）は `swallow_label.py` と同じです。`LLAMA_CHUNK_SIZE` は自己開示の有無の判定だけに使います。
 
 実行の最後に、段階ごと（gate と属性のグループごと）の呼び出し回数・所要時間・出力トークン数を表示します。
+
+### プロンプトと定義ファイルの確認（`show_split_prompt.py`）
+
+[`test/show_split_prompt.py`](test/show_split_prompt.py) は、`prompts/split/gate.md`・`prompts/split/attribute.md` の `{{項目}}` に何が入るかを、モデルや GPU を使わずに表示します。表示の前に、`swallow_label_split.py` の起動時と同じ確認（types と例の種類・値の食い違い）を行い、誤りがあれば一覧を出して止まります。定義ファイルを直したら、silver で実行する前にこれで確かめてください。
+
+```bash
+python test/show_split_prompt.py                 # 各 {{項目}} の中身を表示
+python test/show_split_prompt.py --full          # 埋め込んだ後のプロンプト全文も表示
+python test/show_split_prompt.py --only attr     # attribute.md だけ（gate で gate.md だけ）
+```
 
 ### 旧版との比較（`compare_split.py`）
 
@@ -413,6 +428,11 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-13
+  - `swallow_label_split.py`：属性の判定に context（直前の発話）を渡さないようにしました。指示語が同じ発話の中を指している場合にも直前の発話が渡され、理由が発話外の文を根拠にする誤りが出ていたためです。`prompts/split/attribute.md` から context の説明とルールを削除しました。
+  - `definitions_type.yaml`（version `2026-12-13-type-proto2`）：gate に「他者のこと」type と共感の例、生活への支障・心理的抵抗に「推測・予想だけ」type と肯定形のルールを追加しました。心理的抵抗の「その他の抵抗」のルールを type の値と矛盾しない形に直し、起動時に止まる原因だった例の type の表記揺れと値の誤りを修正しました。否定的側面のルールから「直前の文脈」を削除しました。
+  - `test/show_split_prompt.py` を追加しました。プロンプトの中身の表示と、定義ファイルの types と例の食い違いの確認を、GPU なしで行えます。
+  - 範囲だけを変えた複製 `label/swallow_label_split_2.py` を削除しました（範囲は `--start`・`--end` で指定します）。`swallow_label_split.py` の `--start`・`--end` の既定値を `0`・`350` に変更しました。
 - 2026-12-08
   - 属性ごとに呼び出しを分けて判定する `label/swallow_label_split.py` と、そのプロンプト `prompts/split/gate.md`・`prompts/split/attribute.md`、旧版と比べる `test/compare_split.py` を追加しました。実際のモデルでの判定は未確認です。
   - `test/view_dialogue.py` で、`dialogue_id` の入力中に `r` を押すとファイル選択に戻れるようにしました。ファイル選択でも `q` で終了できます。

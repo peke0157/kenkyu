@@ -3,8 +3,9 @@
 #   2. 自己開示有り（"1"）の発話だけを、属性のグループごとに別の呼び出しで1発話ずつ判定する（prompts/split/attribute.md）
 #      プロンプトには判定するグループの属性の定義だけを入れ、他の属性の定義・ルール・例は入れない
 #      グループは --attrs で指定する（カンマで区切ると別の呼び出し、+ でつなぐと同じ呼び出しで判定する）
-#      属性の判定は発話の中の語句だけで行う。発話に「それ」「その」などの指示語があるときに限り、
-#      指している内容を知るために直前の1発話を context として渡す（gate には従来どおり context を渡す）
+#      属性の判定は発話の中の語句だけで行い、context（前の発話）は渡さない（gate には従来どおり context を渡す）
+#      以前は指示語（それ・その など）があるときだけ直前の1発話を渡していたが、同じ発話の中を指す指示語にも反応して
+#      発話外の文を根拠にする誤りが出たため、2026-12-13 にやめた
 #      出力する属性の順番は、--attrs の順ではなく definitions.yaml の順にそろえる
 # 定義ファイルは --defs で指定する（既定は definitions.yaml。swallow_label.py と同じ定義・ルール・例文）。
 # types（発話の種類）を書いた定義ファイル（definitions_type.yaml）を使うと、その項目は
@@ -20,7 +21,6 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 from pathlib import Path
 import json
-import re
 import time
 import argparse
 
@@ -34,7 +34,9 @@ from transformers.integrations import sdpa_attention
 
 # 2080 Ti 向けのメモリ対策（理由は swallow_label.py を参照）
 if not hasattr(sdpa_attention, "use_gqa_in_sdpa"):
-    raise RuntimeError("transformers の sdpa_attention.use_gqa_in_sdpa が見つかりません。メモリ対策を見直してください。")
+    raise RuntimeError(
+        "transformers の sdpa_attention.use_gqa_in_sdpa が見つかりません。メモリ対策を見直してください。"
+    )
 sdpa_attention.use_gqa_in_sdpa = lambda attention_mask, key: False
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -46,8 +48,8 @@ parser.add_argument(
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
 # 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
-parser.add_argument("--start", type=int, default=1000)
-parser.add_argument("--end", type=int, default=1100)
+parser.add_argument("--start", type=int, default=0)
+parser.add_argument("--end", type=int, default=350)
 # 判定する属性のキー（definitions.yaml の key）
 # カンマで区切った単位が1回の呼び出しになり、+ でつないだ属性は同じ呼び出しでまとめて判定する
 # 既定: 生活への支障・心理的抵抗は1属性ずつ、否定的側面と内面性は2つまとめて判定する
@@ -63,7 +65,9 @@ CORPUS_PATH = args.corpus.expanduser().resolve()
 DEF_PATH = args.defs.expanduser().resolve()
 GATE_PROMPT_PATH = PROJECT_ROOT / "prompts/split/gate.md"
 ATTR_PROMPT_PATH = PROJECT_ROOT / "prompts/split/attribute.md"
-SAVE_PATH = next_output_path(PROJECT_ROOT / "output_label_data", "swallow_label_split_output")
+SAVE_PATH = next_output_path(
+    PROJECT_ROOT / "output_label_data", "swallow_label_split_output"
+)
 
 MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
 QUANT = os.getenv("SWALLOW_QUANT", "4bit")
@@ -77,9 +81,13 @@ if QUANT not in ("4bit", "8bit"):
 if MAX_OUTPUT_TOKENS >= N_CTX:
     raise ValueError("LLAMA_N_TOKENSはLLAMA_N_CTXよりも小さくしてください。")
 if CHUNK_SIZE < 1 or CONTEXT_MAX < 0:
-    raise ValueError("LLAMA_CHUNK_SIZEは1以上、LLAMA_CONTEXT_MAXは0以上にしてください。")
+    raise ValueError(
+        "LLAMA_CHUNK_SIZEは1以上、LLAMA_CONTEXT_MAXは0以上にしてください。"
+    )
 if not torch.cuda.is_available():
-    raise RuntimeError("GPUが見つかりません。bitsandbytesの量子化にはCUDA版のPyTorchとNVIDIA GPUが必要です。")
+    raise RuntimeError(
+        "GPUが見つかりません。bitsandbytesの量子化にはCUDA版のPyTorchとNVIDIA GPUが必要です。"
+    )
 
 
 # ---------- プロンプトの組み立て ----------
@@ -94,7 +102,9 @@ ATTR_GROUPS = [
 ALL_KEYS = [k for group in ATTR_GROUPS for k in group]
 for k in ALL_KEYS:
     if k not in attr_by_key:
-        raise ValueError(f"--attrs の {k} は {DEF_PATH.name} にありません（{list(attr_by_key)}）。")
+        raise ValueError(
+            f"--attrs の {k} は {DEF_PATH.name} にありません（{list(attr_by_key)}）。"
+        )
 if len(ALL_KEYS) != len(set(ALL_KEYS)):
     raise ValueError("--attrs に同じ属性が2回以上指定されています。")
 # 出力する属性の順番（definitions.yaml の順。--attrs の判定順には左右されない）
@@ -109,11 +119,15 @@ def type_table(item):
     values = {str(v) for v in item["values"]}
     for name, label in table.items():
         if label not in values:
-            raise ValueError(f"{item['key']} の種類「{name}」の値 {label} が values にありません。")
+            raise ValueError(
+                f"{item['key']} の種類「{name}」の値 {label} が values にありません。"
+            )
     # 例の種類と値が変換表と食い違っていないかを起動時に確かめる
     for ex in item.get("example") or []:
         if table.get(ex.get("type")) != str(ex["label"]):
-            raise ValueError(f"{item['key']} の例の種類と値が食い違っています: {ex['utterance']}")
+            raise ValueError(
+                f"{item['key']} の例の種類と値が食い違っています: {ex['utterance']}"
+            )
     return table
 
 
@@ -165,7 +179,13 @@ gate_instructions = fill(
         ),
         "KEYS": "\n".join(
             ["- turn_num: 発話番号", "- sd_reason: 自己開示の有無の判定理由"]
-            + ([f"- {GATE_TYPE_KEY}: 発話の種類（自己開示の有無の「種類」から1つ選ぶ）"] if GATE_TYPE_KEY else [])
+            + (
+                [
+                    f"- {GATE_TYPE_KEY}: 発話の種類（自己開示の有無の「種類」から1つ選ぶ）"
+                ]
+                if GATE_TYPE_KEY
+                else []
+            )
             + [f"- {GATE_KEY}: 自己開示の有無の判定結果"]
         ),
     },
@@ -175,7 +195,9 @@ gate_instructions = fill(
 def attr_keys_text(k):
     lines = [f"- {k}_reason: 「{short_name(k)}」の判定理由"]
     if k in TYPE_TABLES:
-        lines.append(f"- {k}_type: 「{short_name(k)}」の発話の種類（「種類」から1つ選ぶ）")
+        lines.append(
+            f"- {k}_type: 「{short_name(k)}」の発話の種類（「種類」から1つ選ぶ）"
+        )
     lines.append(f"- {k}: 「{short_name(k)}」の判定結果")
     return "\n".join(lines)
 
@@ -193,9 +215,13 @@ attr_instructions = {
                 "各属性について",
                 "",
                 # 例: 「 Disruption_life_type で」。種類のある属性が無いグループは None（従来と同じ文）
-                " " + "・".join(f"{k}_type" for k in group if k in TYPE_TABLES) + " で"
-                if any(k in TYPE_TABLES for k in group)
-                else None,
+                (
+                    " "
+                    + "・".join(f"{k}_type" for k in group if k in TYPE_TABLES)
+                    + " で"
+                    if any(k in TYPE_TABLES for k in group)
+                    else None
+                ),
             ),
         },
     )
@@ -219,7 +245,10 @@ else:
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO)
 model = AutoModelForCausalLM.from_pretrained(
-    MODEL_REPO, quantization_config=quant_config, dtype=torch.float16, device_map={"": 0}
+    MODEL_REPO,
+    quantization_config=quant_config,
+    dtype=torch.float16,
+    device_map={"": 0},
 )
 model.eval()
 grammar_compiler = xgr.GrammarCompiler(
@@ -230,7 +259,9 @@ eos_ids = set(eos_ids if isinstance(eos_ids, list) else [eos_ids])
 
 # 段階ごとの所要時間と呼び出し回数（最後に表示する）
 stats = {"gate": {"calls": 0, "sec": 0.0, "out_tokens": 0}}
-stats.update({group_name(g): {"calls": 0, "sec": 0.0, "out_tokens": 0} for g in ATTR_GROUPS})
+stats.update(
+    {group_name(g): {"calls": 0, "sec": 0.0, "out_tokens": 0} for g in ATTR_GROUPS}
+)
 # types を使う項目で、種類から決めた値とモデル自身の値が食い違った件数（最後に表示する）
 type_mismatch = {k: {"total": 0, "mismatch": 0} for k in TYPE_TABLES}
 
@@ -271,28 +302,42 @@ def apply_type(result, key):
 
 def array_of(items):
     # 件数と turn_num の順番を入力と同じに固定する（swallow_label.py と同じ）
-    return {"type": "array", "prefixItems": items, "minItems": len(items), "items": False}
+    return {
+        "type": "array",
+        "prefixItems": items,
+        "minItems": len(items),
+        "items": False,
+    }
 
 
 def to_input(item):
-    return {"turn_num": item["turn_num"], "speaker": item["speaker"], "content": item["content"]}
+    return {
+        "turn_num": item["turn_num"],
+        "speaker": item["speaker"],
+        "content": item["content"],
+    }
 
 
 def generate(stage, system, targets, context, schema):
     """1回の呼び出しで targets を判定し、turn_num をキーにした辞書で返す"""
-    # context が None のとき（属性の判定で指示語がない発話）は、入力に context のキー自体を入れない
+    # context が None のとき（属性の判定）は、入力に context のキー自体を入れない
     payload = {"targets": [to_input(x) for x in targets]}
     if context is not None:
         payload = {"context": [to_input(x) for x in context], **payload}
     input_json = json.dumps(payload, ensure_ascii=False)
-    messages = [{"role": "system", "content": system}, {"role": "user", "content": input_json}]
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": input_json},
+    ]
     inputs = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, return_dict=True, return_tensors="pt"
     ).to(model.device)
     prompt_tokens = inputs["input_ids"].shape[1]
     max_tokens = min(MAX_OUTPUT_TOKENS, N_CTX - prompt_tokens)
     if max_tokens < 50 * len(targets):
-        raise RuntimeError(f"コンテキストが足りません（入力 {prompt_tokens} tokens / N_CTX {N_CTX}）。")
+        raise RuntimeError(
+            f"コンテキストが足りません（入力 {prompt_tokens} tokens / N_CTX {N_CTX}）。"
+        )
 
     compiled = grammar_compiler.compile_json_schema(
         json.dumps(schema), any_whitespace=False, separators=(", ", ": ")
@@ -312,9 +357,13 @@ def generate(stage, system, targets, context, schema):
 
     new_tokens = output[0, prompt_tokens:]
     if new_tokens.shape[0] >= max_tokens and new_tokens[-1].item() not in eos_ids:
-        raise RuntimeError("出力がトークン上限で途切れました。LLAMA_N_TOKENSを増やしてください。")
+        raise RuntimeError(
+            "出力がトークン上限で途切れました。LLAMA_N_TOKENSを増やしてください。"
+        )
     result = tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
-    print(f"  [{stage}] {sec:.2f}s (入力 {prompt_tokens} / 出力 {new_tokens.shape[0]} tokens)")
+    print(
+        f"  [{stage}] {sec:.2f}s (入力 {prompt_tokens} / 出力 {new_tokens.shape[0]} tokens)"
+    )
     print("   ", result)
 
     s = stats[stage]
@@ -355,28 +404,23 @@ def judge_gate(dialog):
                     {
                         "turn_num": {"const": x["turn_num"]},
                         "sd_reason": REASON,
-                        **value_props(definitions["gate"]),  # (self_disclosure_type →) self_disclosure
+                        **value_props(
+                            definitions["gate"]
+                        ),  # (self_disclosure_type →) self_disclosure
                     }
                 )
                 for x in chunk
             ]
         )
-        labels.update(generate("gate", gate_instructions, chunk, context_before(dialog, i), schema))
+        labels.update(
+            generate(
+                "gate", gate_instructions, chunk, context_before(dialog, i), schema
+            )
+        )
     return labels
 
 
-# ---------- 段階2: 属性のグループごと・1発話ずつ（発話のみで判定する） ----------
-# 指示語（こ・そ・あ）。発話にこれがあるときだけ、指す内容を知るために直前の1発話を渡す
-# 「こう」「そう」「ああ」は「行こう」「辛そう」や感動詞と区別できないので入れていない
-DEMONSTRATIVE = re.compile(r"これ|それ|あれ|この|その|あの|ここ|そこ|こんな|そんな|あんな|こういう|そういう|ああいう")
-
-
-def attr_context(dialog, i):
-    if i > 0 and DEMONSTRATIVE.search(dialog[i]["content"]):
-        return [dialog[i - 1]]
-    return None  # 入力に context のキーを入れない
-
-
+# ---------- 段階2: 属性のグループごと・1発話ずつ（発話のみで判定し、context は渡さない） ----------
 def judge_attributes(group, dialog, i):
     x = dialog[i]
     properties = {"turn_num": {"const": x["turn_num"]}}
@@ -385,7 +429,13 @@ def judge_attributes(group, dialog, i):
         properties[f"{key}_reason"] = REASON
         properties.update(value_props(attr_by_key[key]))
     name = group_name(group)
-    r = generate(name, attr_instructions[name], [x], attr_context(dialog, i), array_of([obj(properties)]))
+    r = generate(
+        name,
+        attr_instructions[name],
+        [x],
+        None,  # context を渡さない（入力に context のキーを入れない）
+        array_of([obj(properties)]),
+    )
     return {k: v for k, v in r[x["turn_num"]].items() if k != "turn_num"}
 
 
@@ -399,7 +449,9 @@ def label_dialog(dialog):
             "speaker": x["speaker"],
             "content": x["content"],
             "sd_reason": g["sd_reason"],
-            **apply_type(g, GATE_KEY),  # (self_disclosure_type →) self_disclosure (→ self_disclosure_llm)
+            **apply_type(
+                g, GATE_KEY
+            ),  # (self_disclosure_type →) self_disclosure (→ self_disclosure_llm)
         }
         if row[GATE_KEY] == "1":
             results = {}
@@ -413,13 +465,19 @@ def label_dialog(dialog):
 
 
 def main():
-    print(f"定義ファイル: {DEF_PATH} / 種類（types）を使う項目: {list(TYPE_TABLES) or 'なし'}")
-    print(f"判定する属性（1回の呼び出し単位）: {ATTR_GROUPS} / 対話: data[{args.start}:{args.end}]")
+    print(
+        f"定義ファイル: {DEF_PATH} / 種類（types）を使う項目: {list(TYPE_TABLES) or 'なし'}"
+    )
+    print(
+        f"判定する属性（1回の呼び出し単位）: {ATTR_GROUPS} / 対話: data[{args.start}:{args.end}]"
+    )
     all_labels = []
     for dialogue in data[args.start : args.end]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
-        all_labels.append({"dialogue_id": dialogue_id, "labels": label_dialog(dialogue["dialog"])})
+        all_labels.append(
+            {"dialogue_id": dialogue_id, "labels": label_dialog(dialogue["dialog"])}
+        )
         with SAVE_PATH.open("w", encoding="utf-8") as f:
             json.dump(all_labels, f, ensure_ascii=False, indent=4)
 
@@ -427,7 +485,9 @@ def main():
     total = 0.0
     for stage, s in stats.items():
         total += s["sec"]
-        print(f"  {stage}: {s['calls']}回 / {s['sec']:.1f}s / 出力 {s['out_tokens']} tokens")
+        print(
+            f"  {stage}: {s['calls']}回 / {s['sec']:.1f}s / 出力 {s['out_tokens']} tokens"
+        )
     print(f"  合計: {total:.1f}s")
     if type_mismatch:
         print("\n種類から決めた値と、モデル自身の値（<キー>_llm）の食い違い")
