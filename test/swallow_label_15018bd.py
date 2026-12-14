@@ -16,6 +16,7 @@
 # GPU（CUDA）が必須。silver（RTX 2080 Ti, 11GB）で動かす前提。使う GPU は CUDA_VISIBLE_DEVICES で選ぶ（既定は 0 番）。
 # モデル・量子化・メモリ対策・出力を JSON スキーマで縛る方法は swallow_label.py と同じ。
 # turn_num の順番と件数をスキーマで固定するのも swallow_label.py と同じ（当時のずれの不具合は再現しない）。
+# reason には最大文字数（REASON_MAX_CHARS, 既定600）を付けている。当時には無い制約で、reason の中で出力が暴走するのを防ぐため（2026-12-14）。
 #
 # 使い方:
 #   python test/swallow_label_15018bd.py                        # data[0:350]（dialogue_id 1〜350）
@@ -28,7 +29,7 @@
 # 置き場所: test/（否定形の指示・定義と例だけの条件を再現する実験用のファイルを test/ にまとめている）
 import os
 
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "1")
 # VRAMの断片化を減らす（torch を import する前に設定する必要がある）
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
@@ -80,6 +81,8 @@ MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
 QUANT = os.getenv("SWALLOW_QUANT", "4bit")
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
 MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_N_TOKENS", "4096"))
+# reason の最大文字数（1つの reason に5項目分の理由を書くので、1〜2文より長めに取る）
+REASON_MAX_CHARS = int(os.getenv("REASON_MAX_CHARS", "600"))
 
 if QUANT not in ("4bit", "8bit"):
     raise ValueError('SWALLOW_QUANTは "4bit" か "8bit" にしてください。')
@@ -163,7 +166,10 @@ def make_response_schema(turn_nums):
     def item_schema(turn_num):
         properties = {
             "turn_num": {"const": turn_num},  # この位置の turn_num を固定
-            "reason": {"type": "string", "minLength": 1},
+            # maxLength: reason の中にラベルまで書いて "]} ]} …" を繰り返し、文字列が閉じないまま
+            # トークン上限に達する暴走を防ぐ（上限で文字列を閉じさせ、ラベルのキーへ進ませる）。
+            # 当時（llama.cpp 版）には無かった制約（2026-12-14 追加）
+            "reason": {"type": "string", "minLength": 1, "maxLength": REASON_MAX_CHARS},
         }
         for item in LABEL_ITEMS:
             properties[item["key"]] = {
