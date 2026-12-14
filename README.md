@@ -146,11 +146,16 @@ kenkyu/
     ├── bertcheck.py
     ├── bertkyu.py
     ├── compare_split.py
+    ├── definiton_test.yaml
     ├── elyza_test.py
     ├── fscore.py
     ├── gpt_test.py
     ├── labeltest.py
+    ├── self-disclosure_15018bd.md
+    ├── self-disclosure_58f00f2.md
     ├── show_split_prompt.py
+    ├── swallow_label_15018bd.py
+    ├── swallow_label_58f00f2.py
     └── view_dialogue.py
 ```
 
@@ -363,6 +368,28 @@ python test/compare_split.py <swallow_label.py の出力> <swallow_label_split.p
 
 自己開示の有無については、両方の出力での「有り」の件数と一致率を表示します。プロンプトの違いが結果に混ざらないように、比べる `swallow_label.py` の出力は、同じ `definitions.yaml` とプロンプトで同じ対話を判定したものを使ってください。
 
+## 過去のプロンプトの再現（工夫前・禁止指示の追加）
+
+プロンプトの工夫の効果を比べるため、過去のプロンプトと定義ファイルを今のモデル（Swallow）で動かせるようにしたファイルを `test/` にまとめています。どちらも `swallow_label.py` をもとにしています。
+
+| 条件 | プログラム | プロンプト | 定義ファイル |
+| --- | --- | --- | --- |
+| 工夫前（定義と例だけ） | `test/swallow_label_58f00f2.py` | `test/self-disclosure_58f00f2.md`（コミット `58f00f2`） | `test/definiton_test.yaml` |
+| 禁止指示の追加 | `test/swallow_label_15018bd.py` | `test/self-disclosure_15018bd.md`（コミット `15018bd`） | `test/definiton_test.yaml` |
+
+- `test/definiton_test.yaml` は、`definitions.yaml` を初めてコミットした `3a6d225` の版です（定義と例だけで、判定ルール `rules` は無い）。当時からの変更は、生活への支障のキー名を `actual_damage` から `Disruption_life` に変えたことだけです。
+- 2つのプロンプトの違いは、`15018bd` で追加した「『自己開示の定義に該当するため』といった理由にはするな」という禁止指示と、理由の書き方の指示1行だけです。プログラムの違いはプロンプトのファイルと出力先だけです。
+- 定義の埋め込みは当時の形（定義 → 値 → 例）で、例は「発話 → 値」だけを入れ、例の理由と判定ルールは入れません。
+- 理由は `reason` の1つだけで、自己開示と4属性の値をすべて出力させます（自己開示無しのときに4属性を `"0"` にするのは、プロンプトの指示だけです）。
+- `swallow_label_split.py` の属性の判定と条件をそろえるため、1回の呼び出しで1発話だけを判定し、context（前の発話）は渡しません。自己開示の有無も同じ呼び出しで判定するので、自己開示の有無だけは split（6発話ずつ・context あり）と条件が違います。
+- GPU（CUDA）が必要です。出力先は `output_label_data/swallow_label_58f00f2_output_<番号>.json`・`swallow_label_15018bd_output_<番号>.json` です。
+
+```bash
+python test/swallow_label_58f00f2.py --start 0 --end 350    # 工夫前（dialogue_id 1〜350）
+python test/swallow_label_15018bd.py --start 0 --end 350    # 禁止指示の追加
+python test/swallow_label_15018bd.py --defs definitions.yaml   # 別の定義ファイルで動かす（rules と例の理由は入らない）
+```
+
 ## 傾聴チャットの起動
 
 依存ライブラリは、先に[セットアップ](#セットアップ)の手順でインストールしておきます。
@@ -428,6 +455,8 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-14
+  - 過去のプロンプトを再現する `test/swallow_label_58f00f2.py`（工夫前）と `test/swallow_label_15018bd.py`（禁止指示の追加）、そのプロンプト `test/self-disclosure_58f00f2.md`・`test/self-disclosure_15018bd.md`、定義と例だけの定義ファイル `test/definiton_test.yaml` を追加しました。実際のモデルでの判定は未確認です。
 - 2026-12-13
   - `swallow_label_split.py`：属性の判定に context（直前の発話）を渡さないようにしました。指示語が同じ発話の中を指している場合にも直前の発話が渡され、理由が発話外の文を根拠にする誤りが出ていたためです。`prompts/split/attribute.md` から context の説明とルールを削除しました。
   - `definitions_type.yaml`（version `2026-12-13-type-proto2`）：gate に「他者のこと」type と共感の例、生活への支障・心理的抵抗に「推測・予想だけ」type と肯定形のルールを追加しました。心理的抵抗の「その他の抵抗」のルールを type の値と矛盾しない形に直し、起動時に止まる原因だった例の type の表記揺れと値の誤りを修正しました。否定的側面のルールから「直前の文脈」を削除しました。
