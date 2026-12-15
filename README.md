@@ -258,12 +258,20 @@ python label/elyza_label.py --corpus path/to.json # コーパスを指定する
 ### 実行方法
 
 ```bash
-python label/swallow_label.py                       # 既定のコーパスを使う
+python label/swallow_label.py                       # data[905:1000]（dialogue_id 906〜1000）を判定する
+python label/swallow_label.py --start 0 --end 15    # dialogue_id 1〜15 を判定する（添字なので dialogue_id は添字＋1）
+python label/swallow_label.py --defs definitions_keyword.yaml  # 別の定義ファイルで判定する
 python label/swallow_label.py --corpus path/to.json # コーパスを指定する
 CUDA_VISIBLE_DEVICES=1 python label/swallow_label.py # 使うGPUを指定する（既定は0）
 ```
 
-初回はモデル（約16GB）を Hugging Face からダウンロードします。現在は動作確認のため、先頭の1対話（`data[:1]`）だけを処理します。実行前に `python -c "import torch; print(torch.cuda.is_available())"` が `True` になることを確認してください。`False` の場合は、`nvidia-smi` に表示される CUDA Version が 12.6 以上か確認してください。
+| 引数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `--corpus` | `corpus/esconv-ja/ESconvja.json` | コーパスのパス |
+| `--start`・`--end` | `905`・`1000` | `data[start:end]` の対話を判定する（コーパスの添字。dialogue_id は添字＋1）。既定値は `swallow_label_split.py` と違うので、比べるときは両方に同じ範囲を指定する |
+| `--defs` | `definitions.yaml` | 定義ファイル。種類（types）から値を決める処理は無いので、`definitions_type.yaml` は `swallow_label_split.py` で使う |
+
+初回はモデル（約16GB）を Hugging Face からダウンロードします。実行前に `python -c "import torch; print(torch.cuda.is_available())"` が `True` になることを確認してください。`False` の場合は、`nvidia-smi` に表示される CUDA Version が 12.6 以上か確認してください。
 
 ### 環境変数
 
@@ -455,6 +463,8 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-15
+  - `swallow_label.py`：`--defs`（定義ファイル）と `--start`・`--end`（判定する対話の範囲）を追加しました。既定値はこれまでコードに書いていた値（`definitions.yaml`、`905`・`1000`）と同じです。実行の最初に定義ファイルと範囲を表示します。
 - 2026-12-14
   - 過去のプロンプトを再現する `test/swallow_label_58f00f2.py`（工夫前）と `test/swallow_label_15018bd.py`（禁止指示の追加）、そのプロンプト `test/self-disclosure_58f00f2.md`・`test/self-disclosure_15018bd.md`、定義と例だけの定義ファイル `test/definiton_test.yaml` を追加しました。実際のモデルでの判定は未確認です。
 - 2026-12-13

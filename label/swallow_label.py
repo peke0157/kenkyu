@@ -40,10 +40,15 @@ parser.add_argument(
     type=Path,
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
+# 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
+parser.add_argument("--start", type=int, default=905)
+parser.add_argument("--end", type=int, default=1000)
+# 定義ファイル
+parser.add_argument("--defs", type=Path, default=PROJECT_ROOT / "definitions.yaml")
 args = parser.parse_args()
 CORPUS_PATH = args.corpus.expanduser().resolve()
 
-DEF_PATH = PROJECT_ROOT / "definitions.yaml"
+DEF_PATH = args.defs.expanduser().resolve()
 PROMPT_PATH = PROJECT_ROOT / "prompts/self-disclosure.md"
 # 実行ごとに outputs/swallow_label_output_1.json, _2.json ... と新しいファイルに保存する
 SAVE_PATH = next_output_path(PROJECT_ROOT / "output_label_data", "swallow_label_output")
@@ -308,9 +313,10 @@ def save_list(chunk_list):
 
 
 def main():
+    print(f"定義ファイル: {DEF_PATH} / 対話: data[{args.start}:{args.end}]")
     # 空のリストを用意
     all_labels = []
-    for dialogue in data[905:1000]:
+    for dialogue in data[args.start : args.end]:
         dialogue_id = dialogue["dialogue_id"]
         print(dialogue_id)
         label_list = label_dataset(dialogue["dialog"])
