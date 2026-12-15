@@ -26,8 +26,8 @@ parser.add_argument(
     default=PROJECT_ROOT / "corpus" / "esconv-ja" / "ESconvja.json",
 )
 # 判定する対話の範囲（コーパスの添字。data[start:end] を処理する）
-parser.add_argument("--start", type=int, default=1001)
-parser.add_argument("--end", type=int, default=1010)
+parser.add_argument("--start", type=int, default=1)
+parser.add_argument("--end", type=int, default=10)
 args = parser.parse_args()
 CORPUS_PATH = args.corpus.expanduser().resolve()
 

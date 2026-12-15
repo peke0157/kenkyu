@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "output_label_data"
+DATA_DIR = PROJECT_ROOT / "output_label_data" / "test"
 # ファイル選択で表示する件数 (更新日時の新しい順)
 MAX_FILES = 15
 # 理由のキー名が「ラベル名_reason」になっていないもの
