@@ -1,0 +1,10 @@
+[fcrm run] silver7 GPU#1（NVIDIA GeForce RTX 2080 Ti）: 12/15 24:00 まで予約があります
+[fcrm run] 実行: python -u label/swallow_label.py --defs definitions_keyword.yaml --start 150 --end 300
+usage: swallow_label.py [-h] [--corpus CORPUS]
+swallow_label.py: error: unrecognized arguments: --defs definitions_keyword.yaml --start 150 --end 300
+[fcrm run] --keep が指定されているので予約は残します。使い終わったら fcrm cancel で取り消してください。
+[fcrm run] silver7 GPU#1（NVIDIA GeForce RTX 2080 Ti）: 12/15 24:00 まで予約があります
+[fcrm run] 実行: python -u label/swallow_label.py --defs definitions_keyword.yaml --start 150 --end 300
+usage: swallow_label.py [-h] [--corpus CORPUS]
+swallow_label.py: error: unrecognized arguments: --defs definitions_keyword.yaml --start 150 --end 300
+[fcrm run] --keep が指定されているので予約は残します。使い終わったら fcrm cancel で取り消してください。
