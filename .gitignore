@@ -20,6 +20,7 @@ data/processed/
 
 # codex,claudecodeに聞いたことのメモを無視
 docs/
+docs1/
 
 # 音声ファイルを表す拡張子を無視
 *.wav
