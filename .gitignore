@@ -13,7 +13,7 @@ data/processed/
 *.csv
 *.json
 *.jsonl
-log/
+logs/
 
 # codex and ClaudeCode--------------------
 .codex/
