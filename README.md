@@ -148,6 +148,7 @@ kenkyu/
     ├── compare_split.py
     ├── definiton_test.yaml
     ├── elyza_test.py
+    ├── eval_gold.py
     ├── fscore.py
     ├── gpt_test.py
     ├── labeltest.py
@@ -376,6 +377,27 @@ python test/compare_split.py <swallow_label.py の出力> <swallow_label_split.p
 
 自己開示の有無については、両方の出力での「有り」の件数と一致率を表示します。プロンプトの違いが結果に混ざらないように、比べる `swallow_label.py` の出力は、同じ `definitions.yaml` とプロンプトで同じ対話を判定したものを使ってください。
 
+### 正解ラベルとの評価（`eval_gold.py`）
+
+[`test/eval_gold.py`](test/eval_gold.py) は、正解ラベル `docs/exp/ESconvja_gold_sample150.json`（150対話、固定）と判定結果を比べ、ラベルごとの一致率・F1 を出すスクリプトです。正解ラベルのファイルは `docs/` ごと `.gitignore` で除外されているので、ローカルに置いてください。
+
+```bash
+python test/eval_gold.py                      # output_label_data/・output_label_data/test/ の一覧から選ぶ（「3 6」のように空白区切りで複数選べる）
+python test/eval_gold.py <JSON> [<JSON> ...]  # ファイルを直接指定する
+```
+
+- 正解と判定結果は `(dialogue_id, turn_num)` で対応させます。複数のファイルを選ぶと、まとめて1つの判定結果として評価します（範囲ごとに分かれた出力を合わせて評価できます）。
+- 比べるのは、正解と判定結果の両方に値がある発話だけです。正解のラベルが `""` の発話は対象外です。正解には属性の値があるのに判定結果に無い発話も対象外にし、件数を表示します。
+- `self_disclosure` と4属性のそれぞれについて、比較数・一致数・一致率・混同行列（行が正解、列が判定結果）・クラスごとの Precision / Recall / F1・macro F1 を表示します。値は 0/1/2 のまま評価します。macro F1 は、正解に出てくるクラスの F1 の平均です。
+
+実行のたびに、結果を `outputs/eval/` に保存します（`outputs/` は追跡対象外）。
+
+| ファイル | 内容 |
+| --- | --- |
+| `summary.csv` | まとめ。1ラベル1行で追記していく（BOM 付き UTF-8 なので Excel でそのまま開ける） |
+| `<出力ファイル名>_<日時>.json` | 詳細。混同行列とクラスごとの Precision / Recall / F1 |
+| `<出力ファイル名>_<日時>_mismatches.json` | 正解と判定結果が食い違った発話の一覧。ラベルごと・「正解→判定結果」のパターンごとに、発話と判定結果の理由を並べる |
+
 ## 過去のプロンプトの再現（工夫前・禁止指示の追加）
 
 プロンプトの工夫の効果を比べるため、過去のプロンプトと定義ファイルを今のモデル（Swallow）で動かせるようにしたファイルを `test/` にまとめています。どちらも `swallow_label.py` をもとにしています。
@@ -463,6 +485,8 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 
 ## 変更履歴
 
+- 2026-12-17
+  - 正解ラベル（`docs/exp/ESconvja_gold_sample150.json`）と判定結果を比べる `test/eval_gold.py` を追加しました。ラベルごとの一致率・混同行列・F1・macro F1 を表示し、まとめ・詳細・食い違った発話の一覧を `outputs/eval/` に保存します。
 - 2026-12-15
   - `swallow_label.py`：`--defs`（定義ファイル）と `--start`・`--end`（判定する対話の範囲）を追加しました。既定値はこれまでコードに書いていた値（`definitions.yaml`、`905`・`1000`）と同じです。実行の最初に定義ファイルと範囲を表示します。
 - 2026-12-14
