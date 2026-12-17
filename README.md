@@ -386,11 +386,14 @@ python test/eval_gold.py                      # output_label_data/・output_labe
 python test/eval_gold.py <JSON> [<JSON> ...]  # ファイルを直接指定する
 ```
 
+評価が終わると `r でファイル選択に戻る, q で終了:` と表示されます。`r` でファイル選択の画面に戻り、続けて別のファイルを評価できます。ファイル選択の画面では `q` で終了します。
+
 - 正解と判定結果は `(dialogue_id, turn_num)` で対応させます。複数のファイルを選ぶと、まとめて1つの判定結果として評価します（範囲ごとに分かれた出力を合わせて評価できます）。
 - 比べるのは、正解と判定結果の両方に値がある発話だけです。正解のラベルが `""` の発話は対象外です。正解には属性の値があるのに判定結果に無い発話も対象外にし、件数を表示します。
 - `self_disclosure` と4属性のそれぞれについて、比較数・一致数・一致率・混同行列（行が正解、列が判定結果）・クラスごとの Precision / Recall / F1・macro F1 を表示します。値は 0/1/2 のまま評価します。macro F1 は、正解に出てくるクラスの F1 の平均です。
+- types で判定した出力（`swallow_label_split.py`）は、種類から決めた値（`self_disclosure` など）に加えて、モデル自身の値（`self_disclosure_llm` など）も同じ正解ラベルと比べ、`<キー>_llm` の行として表示・保存します。
 
-実行のたびに、結果を `outputs/eval/` に保存します（`outputs/` は追跡対象外）。
+実行のたびに、結果を `output_label_data/eval/` に保存します（`output_label_data/` は追跡対象外）。ファイル選択の一覧に出るのは `output_label_data/` の直下と `test/` だけなので、評価結果が判定結果と混ざることはありません。
 
 | ファイル | 内容 |
 | --- | --- |
@@ -486,7 +489,7 @@ Ollamaを利用するには、Pythonライブラリに加えてOllama本体を�
 ## 変更履歴
 
 - 2026-12-17
-  - 正解ラベル（`docs/exp/ESconvja_gold_sample150.json`）と判定結果を比べる `test/eval_gold.py` を追加しました。ラベルごとの一致率・混同行列・F1・macro F1 を表示し、まとめ・詳細・食い違った発話の一覧を `outputs/eval/` に保存します。
+  - 正解ラベル（`docs/exp/ESconvja_gold_sample150.json`）と判定結果を比べる `test/eval_gold.py` を追加しました。ラベルごとの一致率・混同行列・F1・macro F1 を表示し、まとめ・詳細・食い違った発話の一覧を `output_label_data/eval/` に保存します。
 - 2026-12-15
   - `swallow_label.py`：`--defs`（定義ファイル）と `--start`・`--end`（判定する対話の範囲）を追加しました。既定値はこれまでコードに書いていた値（`definitions.yaml`、`905`・`1000`）と同じです。実行の最初に定義ファイルと範囲を表示します。
 - 2026-12-14

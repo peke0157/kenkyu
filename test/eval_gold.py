@@ -2,12 +2,15 @@
 # 使い方:
 #   python test/eval_gold.py                      # 出力結果のファイルを一覧から選ぶ (複数選択可)
 #   python test/eval_gold.py <JSON> [<JSON> ...]  # 出力結果のファイルを直接指定
+#   評価のあと r でファイル選択に戻って別のファイルを評価できる。q で終了。
 # 比較の対象:
 #   - 正解・出力の両方にある発話 (dialogue_id, turn_num) のみ
 #   - 各ラベルは正解・出力の両方に値がある発話のみ (正解が "" の発話や、出力で属性が付いていない発話は対象外)
 # 出力: ラベルごとの一致数・一致率・混同行列・クラスごとの Precision/Recall/F1・macro F1
-# 保存: まとめを outputs/eval/summary.csv に追記、詳細を outputs/eval/<出力ファイル名>_<日時>.json に保存
-#       食い違った発話の一覧を outputs/eval/<出力ファイル名>_<日時>_mismatches.json に保存
+#   types で判定した出力 (swallow_label_split.py) は、種類から決めた値 (<キー>) に加えて
+#   モデル自身の値 (<キー>_llm) も、同じ正解ラベルと比べる
+# 保存: まとめを output_label_data/eval/summary.csv に追記、詳細を output_label_data/eval/<出力ファイル名>_<日時>.json に保存
+#       食い違った発話の一覧を output_label_data/eval/<出力ファイル名>_<日時>_mismatches.json に保存
 import csv
 import json
 import sys
@@ -19,7 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 GOLD_PATH = PROJECT_ROOT / "docs" / "exp" / "ESconvja_gold_sample150.json"
 OUTPUT_DIRS = [PROJECT_ROOT / "output_label_data", PROJECT_ROOT / "output_label_data" / "test"]
 # 結果の保存先: まとめは summary.csv に追記、詳細は実行ごとに JSON で保存
-SAVE_DIR = PROJECT_ROOT / "outputs" / "eval"
+SAVE_DIR = PROJECT_ROOT / "output_label_data" / "eval"  # 直下や test/ に置くとファイル選択の一覧に混ざるので分ける
 SUMMARY_CSV = SAVE_DIR / "summary.csv"
 SUMMARY_HEADER = [
     "実行日時", "出力ファイル", "ラベル", "比較数", "一致数",
@@ -65,6 +68,9 @@ def choose_files():
         s = input("番号: ").strip()
         if s.lower() in ("q", "quit", "exit"):
             return None
+        if s.lower() == "r":
+            print("ここが最初の画面なので戻れません")
+            continue
         if s == "":
             return [files[0]]
         nums = s.replace(",", " ").split()
@@ -83,15 +89,29 @@ def has_value(v):
     return v is not None and str(v).strip() != ""
 
 
-def evaluate(gold, pred, key):
-    """両方に値がある発話で (正解, 予測) の組と、食い違った発話の一覧を集める"""
+def eval_targets(pred):
+    """評価する (表示名, 正解のキー, 出力のキー) の一覧。
+    出力に <キー>_llm があるラベルは、モデル自身の値も評価する"""
+    pred_keys = {k for t in pred.values() for k in t}
+    targets = []
+    for key in LABEL_KEYS:
+        targets.append((key, key, key))
+        if f"{key}_llm" in pred_keys:
+            targets.append((f"{key}_llm", key, f"{key}_llm"))
+    return targets
+
+
+def evaluate(gold, pred, key, pred_key=None):
+    """両方に値がある発話で (正解, 予測) の組と、食い違った発話の一覧を集める。
+    key は正解のキー、pred_key は出力のキー (省略時は key と同じ。モデル自身の値なら <key>_llm)"""
+    pred_key = pred_key or key
     pairs, mismatches = [], []
     reason_key = REASON_KEYS.get(key, f"{key}_reason")
     for k in sorted(gold.keys() & pred.keys()):
         g, p = gold[k], pred[k]
-        if not (has_value(g.get(key)) and has_value(p.get(key))):
+        if not (has_value(g.get(key)) and has_value(p.get(pred_key))):
             continue
-        gv, pv = str(g[key]).strip(), str(p[key]).strip()
+        gv, pv = str(g[key]).strip(), str(p[pred_key]).strip()
         pairs.append((gv, pv))
         if gv != pv:
             record = {
@@ -105,10 +125,13 @@ def evaluate(gold, pred, key):
                 # ラベル別の理由が無い出力 (15018bd など) は共通の reason を使う
                 "pred_reason": p.get(reason_key, p.get("reason")),
             }
-            # split 系の出力にある補足キー (xxx_type, xxx_llm) があれば残す
-            for suffix in ("type", "llm"):
-                if f"{key}_{suffix}" in p:
-                    record[f"pred_{suffix}"] = p[f"{key}_{suffix}"]
+            # split 系の出力にある補足キー (種類と、もう一方の値) があれば残す
+            if f"{key}_type" in p:
+                record["pred_type"] = p[f"{key}_type"]
+            if pred_key == key and f"{key}_llm" in p:
+                record["pred_llm"] = p[f"{key}_llm"]
+            if pred_key != key and key in p:
+                record["pred_from_type"] = p[key]
             # 属性の食い違いでは、自己開示の判定も並べておく
             if key != "self_disclosure":
                 record["gold_self_disclosure"] = g.get("self_disclosure")
@@ -118,7 +141,7 @@ def evaluate(gold, pred, key):
     gold_only = sum(
         1
         for k in gold.keys() & pred.keys()
-        if has_value(gold[k].get(key)) and not has_value(pred[k].get(key))
+        if has_value(gold[k].get(key)) and not has_value(pred[k].get(pred_key))
     )
     return pairs, gold_only, mismatches
 
@@ -133,9 +156,10 @@ def prf(pairs, cls):
     return precision, recall, f1, n_gold
 
 
-def report(key, pairs, gold_only):
+def report(name, pairs, gold_only):
     """結果を表示し、保存用の詳細を dict で返す (比較できる発話がなければ None)"""
-    print(f"\n== {key} ==")
+    note = " (モデル自身の値)" if name.endswith("_llm") else ""
+    print(f"\n== {name}{note} ==")
     n = len(pairs)
     if n == 0:
         print("  比較できる発話がありません")
@@ -187,7 +211,7 @@ def save(paths, results, mismatches, common_ids, common_turns, run_at):
     output_names = "+".join(p.name for p in paths)
     base = f"{'+'.join(p.stem for p in paths)}_{run_at:%Y%m%d_%H%M%S}"
 
-    # 食い違った発話: outputs/eval/<出力ファイル名>_<日時>_mismatches.json
+    # 食い違った発話: output_label_data/eval/<出力ファイル名>_<日時>_mismatches.json
     # ラベルごとに (正解→出力) のパターン別にまとめる
     mismatch_path = SAVE_DIR / f"{base}_mismatches.json"
     mismatch_data = {
@@ -209,7 +233,7 @@ def save(paths, results, mismatches, common_ids, common_turns, run_at):
     with open(mismatch_path, "w", encoding="utf-8") as f:
         json.dump(mismatch_data, f, ensure_ascii=False, indent=2)
 
-    # 詳細: outputs/eval/<出力ファイル名>_<日時>.json
+    # 詳細: output_label_data/eval/<出力ファイル名>_<日時>.json
     detail_path = SAVE_DIR / f"{base}.json"
     detail = {
         "run_at": run_at.isoformat(timespec="seconds"),
@@ -223,7 +247,7 @@ def save(paths, results, mismatches, common_ids, common_turns, run_at):
     with open(detail_path, "w", encoding="utf-8") as f:
         json.dump(detail, f, ensure_ascii=False, indent=2)
 
-    # まとめ: outputs/eval/summary.csv に1ラベル1行で追記 (新規作成時のみ BOM 付きでヘッダを書く)
+    # まとめ: output_label_data/eval/summary.csv に1ラベル1行で追記 (新規作成時のみ BOM 付きでヘッダを書く)
     is_new = not SUMMARY_CSV.exists()
     with open(SUMMARY_CSV, "a", encoding="utf-8-sig" if is_new else "utf-8", newline="") as f:
         writer = csv.writer(f)
@@ -247,10 +271,8 @@ def save(paths, results, mismatches, common_ids, common_turns, run_at):
     print(f"食い違った発話 ({counts}): {rel(mismatch_path)}")
 
 
-def main():
-    paths = [Path(a) for a in sys.argv[1:]] or choose_files()
-    if not paths:
-        return
+def run(paths):
+    """選んだ出力結果を評価して表示・保存する"""
     gold = load([GOLD_PATH])
     pred = load(paths)
     common = gold.keys() & pred.keys()
@@ -268,23 +290,44 @@ def main():
 
     run_at = datetime.now()
     results, mismatches = {}, {}
-    for key in LABEL_KEYS:
-        pairs, gold_only, mismatches[key] = evaluate(gold, pred, key)
-        result = report(key, pairs, gold_only)
+    for name, key, pred_key in eval_targets(pred):
+        pairs, gold_only, mismatches[name] = evaluate(gold, pred, key, pred_key)
+        result = report(name, pairs, gold_only)
         if result:
-            results[key] = result
+            results[name] = result
 
-    print("\n== まとめ ==")
-    print(f"  {'ラベル':<26}{'比較数':>6}{'一致数':>6}{'一致率':>8}{'F1(1)':>8}{'macroF1':>9}")
-    for key, r in results.items():
+    print("\n== まとめ ==  (_llm はモデル自身の値)")
+    print(f"  {'ラベル':<30}{'比較数':>6}{'一致数':>6}{'一致率':>8}{'F1(1)':>8}{'macroF1':>9}")
+    for name, r in results.items():
         f1_str = f"{r['f1_class1']:.3f}" if r["f1_class1"] is not None else "-"
         print(
-            f"  {key:<29}{r['compared']:>6}{r['agree']:>7}"
+            f"  {name:<33}{r['compared']:>6}{r['agree']:>7}"
             f"{r['accuracy'] * 100:>8.1f}%{f1_str:>8}{r['macro_f1']:>9.3f}"
         )
 
     if results:
         save(paths, results, mismatches, common_ids, len(common), run_at)
+
+
+def ask_back():
+    """評価のあと、r ならファイル選択に戻る (True)、q なら終了 (False)"""
+    while True:
+        s = input("\nr でファイル選択に戻る, q で終了: ").strip().lower()
+        if s in ("q", "quit", "exit"):
+            return False
+        if s == "r":
+            print()
+            return True
+        print("r か q を入力してください")
+
+
+def main():
+    paths = [Path(a) for a in sys.argv[1:]] or choose_files()
+    while paths:
+        run(paths)
+        if not ask_back():
+            break
+        paths = choose_files()
 
 
 if __name__ == "__main__":
