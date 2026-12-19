@@ -14,6 +14,8 @@
 #   gate で属性を判定するかどうかは、種類から決めた self_disclosure で決める。
 # 出力の形式は swallow_label.py と同じ（types を使うと <キー>_type と <キー>_llm が増える）ので、
 # test/view_dialogue.py で表示できる。
+# 理由（*_reason）には最大文字数（REASON_MAX_CHARS, 既定600）を付けている。理由の中で語句の引用を繰り返し、
+#   トークン上限に達する暴走を防ぐため（対話128 で発生。2026-12-17 追加）。
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
@@ -73,6 +75,7 @@ MODEL_REPO = "tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5"
 QUANT = os.getenv("SWALLOW_QUANT", "4bit")
 N_CTX = int(os.getenv("LLAMA_N_CTX", "8192"))
 MAX_OUTPUT_TOKENS = int(os.getenv("LLAMA_N_TOKENS", "4096"))
+REASON_MAX_CHARS = int(os.getenv("REASON_MAX_CHARS", "600"))
 CHUNK_SIZE = int(os.getenv("LLAMA_CHUNK_SIZE", "6"))  # gate を1回で判定する発話数
 CONTEXT_MAX = int(os.getenv("LLAMA_CONTEXT_MAX", "6"))
 
@@ -276,7 +279,9 @@ def obj(properties):
     }
 
 
-REASON = {"type": "string", "minLength": 1}
+# maxLength: 理由の中で同じ語句を繰り返し、文字列が閉じないままトークン上限に達する暴走を防ぐ
+#   （上限で文字列を閉じさせ、次のキーへ進ませる）
+REASON = {"type": "string", "minLength": 1, "maxLength": REASON_MAX_CHARS}
 
 
 def value_props(item):
