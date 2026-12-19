@@ -11,6 +11,7 @@
 #   モデル自身の値 (<キー>_llm) も、同じ正解ラベルと比べる
 # 保存: まとめを output_label_data/eval/summary.csv に追記、詳細を output_label_data/eval/<出力ファイル名>_<日時>.json に保存
 #       食い違った発話の一覧を output_label_data/eval/<出力ファイル名>_<日時>_mismatches.json に保存
+#       混同行列とクラスごとの Precision/Recall/F1 を output_label_data/eval/class_details.csv に追記
 import csv
 import json
 import sys
@@ -27,6 +28,13 @@ SUMMARY_CSV = SAVE_DIR / "summary.csv"
 SUMMARY_HEADER = [
     "実行日時", "出力ファイル", "ラベル", "比較数", "一致数",
     "一致率", "F1(1)", "macroF1", "対象外(出力に値なし)", "詳細JSON",
+]
+# 混同行列とクラスごとの指標: 1行 = 1ラベルの1正解クラス (混同行列の1行と、そのクラスの P/R/F1)
+CLASS_DETAILS_CSV = SAVE_DIR / "class_details.csv"
+CLASS_VALUES = ["0", "1", "2"]
+CLASS_DETAILS_HEADER = [
+    "実行日時", "出力ファイル", "ラベル", "正解クラス", "正解数",
+    *[f"出力{v}" for v in CLASS_VALUES], "Precision", "Recall", "F1", "詳細JSON",
 ]
 # 理由のキー名が「ラベル名_reason」になっていないもの
 REASON_KEYS = {"self_disclosure": "sd_reason"}
@@ -266,7 +274,34 @@ def save(paths, results, mismatches, common_ids, common_turns, run_at):
                 r["excluded_gold_only"],
                 detail_path.name,
             ])
-    print(f"\n保存しました: {rel(SUMMARY_CSV)} (追記), {rel(detail_path)}")
+    # 混同行列とクラスごとの指標: output_label_data/eval/class_details.csv に追記
+    is_new = not CLASS_DETAILS_CSV.exists()
+    with open(CLASS_DETAILS_CSV, "a", encoding="utf-8-sig" if is_new else "utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if is_new:
+            writer.writerow(CLASS_DETAILS_HEADER)
+        for key, r in results.items():
+            others = [v for v in r["classes"] if v not in CLASS_VALUES]
+            if others:
+                print(f"注意: {key} に 0/1/2 以外の値 {others} があり、class_details.csv には入りません")
+            for cls in r["classes"]:
+                if cls in others:
+                    continue
+                m = r["per_class"][cls]
+                writer.writerow([
+                    run_at.strftime("%Y-%m-%d %H:%M:%S"),
+                    output_names,
+                    key,
+                    cls,
+                    m["gold_count"],
+                    *[r["confusion_matrix"][cls].get(v, 0) for v in CLASS_VALUES],
+                    f"{m['precision']:.4f}",
+                    f"{m['recall']:.4f}",
+                    f"{m['f1']:.4f}",
+                    detail_path.name,
+                ])
+
+    print(f"\n保存しました: {rel(SUMMARY_CSV)}・{rel(CLASS_DETAILS_CSV)} (追記), {rel(detail_path)}")
     counts = ", ".join(f"{key} {len(mismatches[key])}件" for key in results)
     print(f"食い違った発話 ({counts}): {rel(mismatch_path)}")
 
